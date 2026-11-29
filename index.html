@@ -24,7 +24,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.55 Sarabun,"Noto
 #gateG{background:radial-gradient(circle at 50% 60%,#3b2f05 0,#0b0b0b 70%)}
 #gateB{background:#12100a;border-top:3px solid var(--gold)!important}
 #gateP{display:none!important;background:#1d1606;border-bottom:3px solid var(--gold)!important}
-body.desk #gate{grid-template-rows:1.2fr 1fr 1fr}
+body.desk #gate{grid-template-rows:1fr}
+body.desk #gateG,body.desk #gateB{display:none!important}
 body.desk #gateP{display:flex!important}
 body.pcmode #buttons{display:grid}
 body.pcmode #pad{display:none}
@@ -66,7 +67,7 @@ body.btnmode #hint{display:none}
 </head>
 <body>
 <div id="gate">
-  <button id="gateP" type="button"><b>เล่นบนคอมพิวเตอร์</b><span>กด Enter · ใช้คีย์บอร์ด เต็มจอ ข้อความส่งให้ NVDA หรือ JAWS อ่าน</span></button>
+  <button id="gateP" type="button"><b>ผู้พิทักษ์แห่งดินแดนไร้สิ้นสุด</b><span>กด Enter เพื่อเริ่มเกม · ใส่หูฟัง</span></button>
   <button id="gateG" type="button"><div class="ring" aria-hidden="true"></div><b>เล่นด้วยท่าทาง</b><span>แตะครึ่งบนของจอ · ปิด TalkBack หรือ VoiceOver ก่อน แล้วเกมจะพูดเอง · ใส่หูฟัง</span></button>
   <button id="gateB" type="button"><b>เล่นด้วยปุ่ม</b><span>แตะครึ่งล่างของจอ · ใช้ร่วมกับ TalkBack หรือ VoiceOver ได้</span></button>
 </div>
@@ -4312,7 +4313,7 @@ const HELP_PAGES = [
   COMBAT_HELP,
   'ในเหมือง: หันหน้าเข้าหาผนังแล้วแตะหนึ่งครั้งเพื่อเคาะ เสียงทึบคือหินธรรมดา เสียงกังวานคือมีแร่ เสียงก้องใสคือแร่หายาก. แตะสองครั้งเพื่อขุด แล้วแตะตามจังหวะเสียงป๊อก. ถ้าได้ยินเสียงหินร่วง ให้รีบเดินหนี',
   'ถ้าเสียงเงียบหลังปิดหน้าจอหรือสลับแอป: แตะหน้าจอหนึ่งครั้ง เกมจะปลุกเสียงให้เอง. ถ้ายังเงียบ ใช้สามนิ้วแตะค้างไว้ 1 วินาทีแล้วปล่อย หรือไปที่ ตั้งค่า แล้วเลือก รีเซ็ตระบบเสียง. ถ้าปิดจอระหว่างต่อสู้ เกมจะหยุดชั่วคราวให้อัตโนมัติ และถ้าปิดจอนอกการต่อสู้ เกมจะบันทึกให้.',
-  'เล่นบนคอมพิวเตอร์: ในหน้าแรกกด Enter ที่ปุ่ม เล่นบนคอมพิวเตอร์ เกมจะเปิดเต็มจอ และส่งข้อความทั้งหมดให้ NVDA หรือ JAWS อ่านด้วยเสียงและความเร็วที่คุณตั้งไว้ ปุ่มทุกปุ่มจะเข้าเกมโดยตรง. ตอนสำรวจ: ลูกศรหรือ W A S D เดินไปทิศเหนือ ใต้ ตะวันออก ตะวันตก. ปุ่มตัวเลข 7 9 1 3 เดินทแยง. Shift กับลูกศร เดินต่อเนื่อง. (ถ้าเลือกแบบหันตัวเดิม ลูกศรซ้ายขวาคือหันตัว). Enter หรือ E โต้ตอบ. Space ฟังรอบตัวหรือเคาะผนัง. C เข็มทิศเสียง. Q บอกตำแหน่งและทิศ. I สถานะ. B กระเป๋า. J สมุดภารกิจ. N นำทางอัตโนมัติ. V ปักหมุด. L ฟังแผนที่. P ยาฟื้นเลือด. O ยาพลังจิต. M หรือ Esc เมนูหลัก. ตอนต่อสู้: Space โจมตีธรรมดา Enter ผนึกพลัง ลูกศรซ้ายขวาหลบ ลูกศรลงตั้งรับ ลูกศรขึ้นพุ่งสวน ตัวเลข 1 ถึง 4 ทักษะ 1 ทักษะ 2 ทักษะสุดยอด และอาวุธรอง P ยา I สถานการณ์ Esc หยุดชั่วคราว. ทุกหน้าจอ: F1 รายการปุ่ม H ช่วยเหลือหน้าจอนี้ R พูดซ้ำ ปุ่มบวกลบปรับความดัง Ctrl กับ T เปิดปิดเสียงพูดในตัวเกม F11 เต็มจอ. เปลี่ยนปุ่มเองได้ที่ ตั้งค่า แล้วเลือก ปุ่มคีย์บอร์ด. ย้ายเกมระหว่างโทรศัพท์กับคอมพิวเตอร์ได้ด้วย ตั้งค่า แล้วเลือก ส่งออกไฟล์บันทึก และ นำเข้าไฟล์บันทึก.',
+  'เล่นบนคอมพิวเตอร์: ในหน้าแรกกด Enter เกมจะรู้เองว่าเล่นบนคอมพิวเตอร์ แล้วเปิดเต็มจอ และส่งข้อความทั้งหมดให้ NVDA หรือ JAWS อ่านด้วยเสียงและความเร็วที่คุณตั้งไว้ ปุ่มทุกปุ่มจะเข้าเกมโดยตรง. ตอนสำรวจ: ลูกศรหรือ W A S D เดินไปทิศเหนือ ใต้ ตะวันออก ตะวันตก. ปุ่มตัวเลข 7 9 1 3 เดินทแยง. Shift กับลูกศร เดินต่อเนื่อง. (ถ้าเลือกแบบหันตัวเดิม ลูกศรซ้ายขวาคือหันตัว). Enter หรือ E โต้ตอบ. Space ฟังรอบตัวหรือเคาะผนัง. C เข็มทิศเสียง. Q บอกตำแหน่งและทิศ. I สถานะ. B กระเป๋า. J สมุดภารกิจ. N นำทางอัตโนมัติ. V ปักหมุด. L ฟังแผนที่. P ยาฟื้นเลือด. O ยาพลังจิต. M หรือ Esc เมนูหลัก. ตอนต่อสู้: Space โจมตีธรรมดา Enter ผนึกพลัง ลูกศรซ้ายขวาหลบ ลูกศรลงตั้งรับ ลูกศรขึ้นพุ่งสวน ตัวเลข 1 ถึง 4 ทักษะ 1 ทักษะ 2 ทักษะสุดยอด และอาวุธรอง P ยา I สถานการณ์ Esc หยุดชั่วคราว. ทุกหน้าจอ: F1 รายการปุ่ม H ช่วยเหลือหน้าจอนี้ R พูดซ้ำ ปุ่มบวกลบปรับความดัง Ctrl กับ T เปิดปิดเสียงพูดในตัวเกม F11 เต็มจอ. เปลี่ยนปุ่มเองได้ที่ ตั้งค่า แล้วเลือก ปุ่มคีย์บอร์ด. ย้ายเกมระหว่างโทรศัพท์กับคอมพิวเตอร์ได้ด้วย ตั้งค่า แล้วเลือก ส่งออกไฟล์บันทึก และ นำเข้าไฟล์บันทึก.',
 ];
 // ===================== บันทึกเกม =====================
 function saveGame(silent) {
@@ -4514,6 +4515,12 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('gateP').addEventListener('click', () => boot('pc'));
   const desk = window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches && !('ontouchstart' in window);
   document.body.classList.toggle('desk', !!desk); if (desk) setTimeout(() => document.getElementById('gateP').focus(), 50);
+  // มีคีย์บอร์ด: กดปุ่มใดก็ได้ที่หน้าแรกเพื่อเข้าโหมดคอมพิวเตอร์ทันที ไม่ต้องเลือก
+  window.addEventListener('keydown', e => {
+    const gate = document.getElementById('gate'); if (gate.hidden) return;
+    if (['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Insert', 'CapsLock', 'NumLock'].includes(e.key) || e.repeat) return;
+    e.preventDefault(); e.stopImmediatePropagation(); boot('pc');
+  }, true);
   document.getElementById('srswitch').addEventListener('click', () => toggleMode());
   document.getElementById('form').addEventListener('submit', e => { e.preventDefault(); document.getElementById('formok').click(); });
   setInterval(loop, 50);
