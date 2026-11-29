@@ -809,6 +809,7 @@ const Input = (() => {
     } catch (e) { }
   }
   const KEYMAP = { ArrowUp: 'swipe-up', ArrowDown: 'swipe-down', ArrowLeft: 'swipe-left', ArrowRight: 'swipe-right', ' ': 'tap', Enter: 'doubletap', Escape: '3tap', Backspace: '3tap' };
+  function holdGap() { try { const p = G.p; return (ARMORS[p.armor].fast || p.bless === 'wind') ? 380 : 450; } catch (_) { return 450; } }
   function onKey(e) {
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
@@ -818,7 +819,17 @@ const Input = (() => {
     if (globalKey(e)) { e.preventDefault(); return; }
     if (t && t.tagName === 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) return;
     AudioSys.init();
-    if (e.repeat && !/^Arrow/.test(e.key)) return;
+    if (e.repeat) {
+      const walkKey = /^Arrow/.test(e.key) || /^Numpad[1-9]$/.test(e.code || '');
+      if (!walkKey || (!/^Arrow/.test(e.key) && !(top && top.kind === 'area'))) return;
+      if (onKey.holdSc && top !== onKey.holdSc) { e.preventDefault(); return; }
+      if (top && top.kind === 'area') {
+        // กดค้างเพื่อเดิน: จำกัดความเร็วให้เท่าการเดินปกติ ไม่ให้วิ่งตามความเร็วรัวปุ่มของระบบ
+        const now = performance.now(), gap = holdGap();
+        if (now - (onKey.lastHold || 0) < gap) { e.preventDefault(); return; }
+        onKey.lastHold = now;
+      }
+    } else { onKey.lastHold = performance.now(); onKey.holdSc = top; }
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (e.shiftKey && Game.key('Shift+' + k)) { e.preventDefault(); return; }
     if (Game.key(k)) { e.preventDefault(); return; }
