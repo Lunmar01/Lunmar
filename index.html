@@ -1943,6 +1943,7 @@ function areaMusic(A) {
   if (!A) return;
   if (A.kind === 'town') { if (A.c === 4 && isNight()) AudioSys.music(null, 196, 900, 'px_moonlight', 0.6); else AudioSys.music(CITIES[A.c].music, CITIES[A.c].base, 900, A.trk); }
   else if (A.kind === 'forest') AudioSys.music(null, 196, 900, A.c === 4 ? 'px_fogbound' : 'mx_forest', 0.55);
+  else if (A.kind === 'sub') AudioSys.music(null, 196, 900, 'mus_15', 0.5);
   else if (A.kind === 'via') AudioSys.music(null, 196, 900, 'mx_road', 0.45);
   else if (A.kind === 'mine' && A.c === 4) AudioSys.music(null, 196, 900, 'px_underwater', 0.45);
   else if (A.sub === 'wreck') AudioSys.music(null, 196, 900, A.trk2 || (A.trk2 = U.pick(['px_cave', 'px_skull'])), 0.5);
@@ -4218,7 +4219,7 @@ function MainMenu(sc) {
     { label: 'วิธีเล่น', onSelect: () => Game.push(Story(HELP_PAGES, null, 'วิธีเล่น')) },
     { label: 'ตั้งค่า', onSelect: () => Game.push(SettingsMenu()) },
     { label: 'บันทึกเกม', onSelect: () => saveGame() },
-    { label: 'ออกไปหน้าหลัก', desc: 'บันทึกเกมแล้วกลับหน้าหลัก', onSelect: () => { saveGame(true); G.area = null; AudioSys.ambient('title'); AudioSys.music(null, 196, 900, 'mx_intro'); Game.reset(TitleMenu()); } },
+    { label: 'ออกไปหน้าหลัก', desc: 'บันทึกเกมแล้วกลับหน้าหลัก', onSelect: () => { saveGame(true); G.area = null; AudioSys.ambient('title'); AudioSys.music(null, 196, 900, 'mus_menu', 0.8); Game.reset(TitleMenu()); } },
   ]);
 }
 function GotoMenu(sc) {
@@ -4339,7 +4340,7 @@ function SoundRoom() {
     { label: 'ระบบ: เริ่มต่อสู้ ชักดาบ', onSelect: () => AudioSys.ui.fight() }, { label: 'ระบบ: พลังสุดยอดเต็ม', onSelect: () => AudioSys.sample('x_powerup') }, { label: 'ระบบ: เจอของภารกิจ', onSelect: () => AudioSys.sample('x_badge') }, { label: 'ระบบ: บอสปรากฏ', onSelect: () => AudioSys.jingle('j_epic') }, { label: 'ระบบ: ขึ้นเกวียน', onSelect: () => AudioSys.jingle('j_lute') },
     { label: 'ระบบ: ภารกิจสำเร็จ', onSelect: () => AudioSys.ui.quest() }, { label: 'ระบบ: ปลดล็อกไอเทม', onSelect: () => AudioSys.ui.unlock() },
     ...Object.keys(STEP_NAMES).map(k => ({ label: 'เสียงเดินบน' + STEP_NAMES[k], onSelect: () => [0, 1, 2].forEach(i => setTimeout(() => AudioSys.step(k), i * 450)) })),
-    ...[['mx_intro', 'เพลงหน้าแรก'], ['px_hesapirate', 'เพลงเมืองท่า 1'], ['px_medallion', 'เพลงเมืองท่า 2'], ['px_blackpearl', 'เพลงเมืองท่า 3'], ['px_moonlight', 'เพลงเมืองท่ายามค่ำคืน'], ['px_fogbound', 'เพลงบึงเค็มในหมอก'], ['px_underwater', 'เพลงถ้ำปะการัง'], ['px_cave', 'เพลงซากเรือรบ 1'], ['px_skull', 'เพลงซากเรือรบ 2'], ['px_ritual', 'เพลงสุสานใต้ดิน 2'], ['px_swords', 'เพลงสู้บอส 1'], ['px_barbossa', 'เพลงสู้บอส 2'], ['px_lastshot', 'เพลงสู้บอส 3'], ['px_will', 'เพลงตอนจบลับ'], ['mx_ceremony', 'เพลงพิธีและตอนจบ'], ['mx_forest', 'เพลงป่า'], ['mx_dungeon', 'เพลงสุสานใต้ดิน'], ['mx_anthem', 'เพลงสนามกลาดิเอเตอร์'], ['mx_anthem2', 'เพลงแข่งรถม้า'], ['mx_road', 'เพลงถนนโรมัน']].map(([k, n]) => ({ label: 'ดนตรี: ' + n, onSelect: () => AudioSys.music(null, 196, 900, k) })),
+    ...[['mus_menu', 'เพลงหน้าหลัก'], ...[1, 2, 3, 4, 5, 6, 7].flatMap(c => [['mus_' + c, 'เพลง' + CITIES[c].n + ' 1'], ['mus_' + (c + 7), 'เพลง' + CITIES[c].n + ' 2']]), ['mus_15', 'เพลงชานเมือง'], ['mx_intro', 'เพลงหลังโลโก้เกมและสู้บอส'], ['px_hesapirate', 'เพลงเมืองท่า 1'], ['px_medallion', 'เพลงเมืองท่า 2'], ['px_blackpearl', 'เพลงเมืองท่า 3'], ['px_moonlight', 'เพลงเมืองท่ายามค่ำคืน'], ['px_fogbound', 'เพลงบึงเค็มในหมอก'], ['px_underwater', 'เพลงถ้ำปะการัง'], ['px_cave', 'เพลงซากเรือรบ 1'], ['px_skull', 'เพลงซากเรือรบ 2'], ['px_ritual', 'เพลงสุสานใต้ดิน 2'], ['px_swords', 'เพลงสู้บอส 1'], ['px_barbossa', 'เพลงสู้บอส 2'], ['px_lastshot', 'เพลงสู้บอส 3'], ['px_will', 'เพลงตอนจบลับ'], ['mx_ceremony', 'เพลงพิธีและตอนจบ'], ['mx_forest', 'เพลงป่า'], ['mx_dungeon', 'เพลงสุสานใต้ดิน'], ['mx_anthem', 'เพลงสนามกลาดิเอเตอร์'], ['mx_anthem2', 'เพลงแข่งรถม้า'], ['mx_road', 'เพลงถนนโรมัน']].map(([k, n]) => ({ label: 'ดนตรี: ' + n, onSelect: () => AudioSys.music(null, 196, 900, k) })),
     { label: 'หยุดดนตรี', onSelect: () => AudioSys.stopMusic() },
     { label: 'บรรยากาศ: กลางคืน', onSelect: () => AudioSys.ambient('night') }, { label: 'บรรยากาศ: ฝนตกและฟ้าร้อง', onSelect: () => AudioSys.weather('rain') }, { label: 'หยุดฝน', onSelect: () => AudioSys.weather(null) },
     { label: 'บรรยากาศ: ลมหนาว', onSelect: () => AudioSys.ambient('ice') }, { label: 'บรรยากาศ: ทะเล', onSelect: () => AudioSys.ambient('wreck') }, { label: 'เสียงเช้าตรู่', onSelect: () => AudioSys.jingle('w_morning') },
@@ -4553,7 +4554,7 @@ function boot(mode) {
   if (mode === 'gesture') setTimeout(() => sayq(CFG.verbose ? 'โหมดท่าทาง ปัดขึ้นลงเพื่อเลื่อนเมนู แตะสองครั้งเพื่อเลือก แตะสี่นิ้วเพื่อเปลี่ยนเป็นโหมดปุ่ม' : ''), 50);
   if (CFG.shake) Input.enableShake();
   AudioSys.ambient('title');
-  const titleMusic = () => { if (!G.p) AudioSys.music(null, 196, 900, 'mx_intro'); };
+  const titleMusic = () => { if (!G.p) AudioSys.music(null, 196, 900, 'mus_menu', 0.8); };
   if (!AudioSys.jingle('gamelogo', { vol: 0.9, onEnd: titleMusic, onFail: titleMusic })) titleMusic();
 }
 window.addEventListener('DOMContentLoaded', () => {
