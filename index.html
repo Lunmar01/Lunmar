@@ -1599,9 +1599,9 @@ function nextMainId(c) { for (const m of MAIN_ORDER) { const id = 'c' + c + m, s
 // ===================== สร้างพื้นที่ =====================
 function poi(type, x, y, n, snd, extra) { return Object.assign({ type, x, y, n, snd }, extra || {}); }
 function bfs(A, sx, sy, passFn) {
-  const dist = new Map(); const q = [[sx, sy]]; dist.set(U.key(sx, sy), 0);
-  while (q.length) {
-    const [x, y] = q.shift(); const d = dist.get(U.key(x, y));
+  const dist = new Map(); const q = [[sx, sy]]; dist.set(U.key(sx, sy), 0); let qi = 0;
+  while (qi < q.length) {
+    const [x, y] = q[qi++]; const d = dist.get(U.key(x, y));
     for (const [dx, dy] of DIRV) { const nx = x + dx, ny = y + dy, k = U.key(nx, ny); if (dist.has(k) || !(passFn ? passFn(nx, ny) : walkable(A, nx, ny))) continue; if (dx && dy && (isWall(A, x + dx, y) && isWall(A, x, y + dy))) continue; dist.set(k, d + 1); q.push([nx, ny]); }
   }
   return dist;
@@ -1682,6 +1682,7 @@ function AreaScene(A) {
         ...common];
     },
     enter() {
+      if (A.pop) { A.pop.t = 0; popTick(this, 0); }
       this.zoneN = (zoneAt(A, G.pos.x, G.pos.y) || {}).n; if (WALK() === 'north') G.pos.f = 0;
       if (!this.warned && A.enemies.length) { this.warned = 1; const mx = Math.max(...A.enemies.map(e => e.lv)), g = mx - G.p.level, el = A.enemies.filter(e => e.elite).length; if (g >= 5 || el) setTimeout(() => { if (Game.top() === this) sayq((g >= 5 ? `ระวัง มอนสเตอร์ที่นี่เลเวลสูงสุด ${mx} สูงกว่าคุณ ${g} ระดับ${g >= 8 ? ' อันตรายมาก' : ''}. ` : '') + (el ? `ได้ยินเสียงหัวหน้าฝูง ${el} ตัว` : '')); }, 1800); }
       if (!CFG.walkAsked) setTimeout(() => { if (Game.top() === this && !CFG.walkAsked) Game.push(WalkAskMenu()); }, 2500);
@@ -1751,6 +1752,7 @@ function AreaScene(A) {
       if (zn !== this.zoneN) { const oldAmb = (zoneAt(A, x, y) || {}).amb; this.zoneN = zn; if ((z && z.amb) !== oldAmb) areaAmbient(A); }
       if (p) { if (p.hidden) p.hidden = 0; say('ถึง' + p.n + (zmsg && !p.n.includes(zn) ? ' ' + zmsg : '') + (CFG.verbose && p.type !== 'flavor' ? ' แตะสองครั้งเพื่อโต้ตอบ' : '')); if (p.snd) AudioSys.beacon(p.snd, { angle: 0, dist: 0 }); if (this.auto && this.auto.run) this.auto = null; }
       else if (zmsg) { if (this.auto && !this.auto.run) sayq(zmsg); else say(zmsg); }
+      else if (A.signs && A.signs.has(U.key(nx, ny)) && !(this.auto && !this.auto.run)) { const st = signText(A, nx, ny); if (st) sayq(st); }
       else {
         const near = A.pois.filter(q => ['herb', 'tree', 'chest', 'find'].includes(q.type)).map(q => cheb(q.x - nx, q.y - ny)).sort((a, b) => a - b)[0];
         if (near !== undefined && near <= 2) Haptic.near(3 - near);
@@ -1887,26 +1889,27 @@ function AreaScene(A) {
       if (foe) { this.auto = null; say('หยุด ได้ยินศัตรูอยู่ใกล้ ' + this.whereText()); return; }
       if (sig !== a.sides && a.n > 1) { this.auto = null; const open = [2, 6].filter((o, i) => sig[i] === '1').map(o => areaDir(o * Math.PI / 4)); say('หยุดที่ทางแยก ' + (open.length ? 'มีทางไป' + open.join(' และ ') + ' ' : '') + this.whereText()); return; }
       if (item) { this.auto = null; const p = fresh[0]; say('หยุด ' + p.n + 'อยู่' + areaDir(relAngle(p.x - x, p.y - y, G.pos.f)) + ' 1 ก้าว'); return; }
-      a.sides = sig; if (a.n >= 40) { this.auto = null; say('หยุดพัก ' + this.whereText()); }
+      a.sides = sig; if (a.n >= 200) { this.auto = null; say('หยุดพัก ' + this.whereText()); }
     },
     walkTo(tx, ty, name) {
       const path = findPath(A, G.pos.x, G.pos.y, tx, ty);
       if (!path) { say('หาทางไปไม่ได้'); return; }
       if (!path.length) { say('คุณอยู่ที่' + name + 'แล้ว'); return; }
-      this.auto = { path, t: 0, name }; say('เดินไปยัง' + name + ' ' + path.length + ' ก้าว แตะเพื่อหยุด');
+      this.auto = { path, t: 0, name }; say('เดินอัตโนมัติไปยัง' + name + ' ' + path.length + ' ก้าว หยุดเองเมื่อได้ยินศัตรูใกล้ แตะเพื่อหยุด');
     },
     tick(dt) {
-      respawnTick(this, dt); landmarkTick(this, dt); walkerTick(this, dt); emitTick(this, dt);
+      popTick(this, dt); landmarkTick(this, dt); walkerTick(this, dt); emitTick(this, dt);
       G.p.play += dt;
       if (isNight() !== this.night) {
         this.night = isNight(); areaAmbient(A);
         if (outdoor(A)) { if (this.night) sayq('ตะวันตกดินแล้ว เสียงจิ้งหรีดดังขึ้น ระวังสัตว์ที่ออกหากินกลางคืน'); else { sayq('รุ่งเช้าแล้ว'); AudioSys.jingle('w_morning', { vol: 0.6 }); } }
       }
-      if (this.auto && this.auto.run) { this.auto.t -= dt; if (this.auto.t <= 0) { this.auto.t = ARMORS[G.p.armor].fast || G.p.bless === 'wind' ? 0.28 : 0.34; const rd = this.auto.dir ?? G.pos.f; this.withDir(rd, () => this.runStep()); if (Game.top() !== this) return; } }
+      if (this.auto && this.auto.run) { this.auto.t -= dt; if (this.auto.t <= 0) { this.auto.t = ARMORS[G.p.armor].fast || G.p.bless === 'wind' ? 0.19 : 0.22; const rd = this.auto.dir ?? G.pos.f; this.withDir(rd, () => this.runStep()); if (Game.top() !== this) return; } }
       else if (this.auto) {
         this.auto.t -= dt;
         if (this.auto.t <= 0) {
-          this.auto.t = A.sub === 'templum' ? 0.75 : ARMORS[G.p.armor].fast || G.p.bless === 'wind' ? 0.3 : 0.38;
+          this.auto.t = A.sub === 'templum' ? 0.75 : ARMORS[G.p.armor].fast || G.p.bless === 'wind' ? 0.2 : 0.24;
+          { const { x: ax, y: ay } = G.pos, foe = A.enemies.find(e => cheb(e.x - ax, e.y - ay) <= 3); if (foe) { this.auto = null; say('หยุดเดินอัตโนมัติ ได้ยิน' + ENEMIES[foe.e].n + 'อยู่' + areaDir(relAngle(foe.x - ax, foe.y - ay, G.pos.f)) + ' ' + cheb(foe.x - ax, foe.y - ay) + ' ก้าว'); return; } }
           const [nx, ny] = this.auto.path.shift(); const { x, y } = G.pos;
           const want = DIRV.findIndex(([dx, dy]) => dx === nx - x && dy === ny - y);
           if (want >= 0) G.pos.f = want;
@@ -1959,9 +1962,9 @@ function regen(town) {
   p.hp = Math.min(st.maxHp, p.hp + st.maxHp * h); p.sp = Math.min(st.maxSp, p.sp + st.maxSp * 0.02 * (buffOn('fresh') ? 2 : 1));
 }
 function findPath(A, sx, sy, tx, ty) {
-  const prev = new Map(); const q = [[sx, sy]]; prev.set(U.key(sx, sy), null);
-  while (q.length) {
-    const [x, y] = q.shift(); if (x === tx && y === ty) break;
+  const prev = new Map(); const q = [[sx, sy]]; prev.set(U.key(sx, sy), null); let qi = 0;
+  while (qi < q.length) {
+    const [x, y] = q[qi++]; if (x === tx && y === ty) break;
     for (const [dx, dy] of DIRV) {
       const nx = x + dx, ny = y + dy, k = U.key(nx, ny);
       if (prev.has(k) || (!walkable(A, nx, ny))) continue;
@@ -1971,8 +1974,8 @@ function findPath(A, sx, sy, tx, ty) {
   }
   if (!prev.has(U.key(tx, ty))) return null;
   const path = []; let c = [tx, ty];
-  while (c && !(c[0] === sx && c[1] === sy)) { path.unshift(c); c = prev.get(U.key(c[0], c[1])); }
-  return path;
+  while (c && !(c[0] === sx && c[1] === sy)) { path.push(c); c = prev.get(U.key(c[0], c[1])); }
+  return path.reverse();
 }
 function statusSpeech() {
   const st = S(), p = G.p;
@@ -2515,24 +2518,24 @@ function enterArea3(c) {
   AudioSys.sample('door_open', { vol: 0.5, dur: 1.4, offset: 0 }); goArea(makeArea3(c));
 }
 // ---------- สุสานใต้ดิน ----------
-const CATA_BOSS = { 5: ['catulus', 42], 10: ['centurio', 46], 15: ['minotaur', 50], 20: ['cerberus', 56] };
+const CATA_BOSS = { 3: ['catulus', 42], 5: ['centurio', 46], 8: ['minotaur', 50], 10: ['cerberus', 56] };
 function enterCata(floor) { AudioSys.sample('door_open', { vol: 0.5 }); goArea(makeCata(floor)); }
 function cataMenu() {
   const p = G.p, ck = p.cataCk || 1;
-  Game.push(Menu('ลงสุสานใต้ดิน คาตาคุมไบ', () => [1, 6, 11, 16].filter(f => f <= ck).map(f => ({ label: 'เริ่มที่ชั้น ' + f, onSelect: () => enterCata(f) })),
-    { intro: 'ลึก 20 ชั้น ใช้เข็มทิศไม่ได้ ฟังเสียงลมจากช่องทางลง ทุก 5 ชั้นมีผู้เฝ้า สถิติลึกสุดชั้น ' + (p.cataBest || 0) }));
+  Game.push(Menu('ลงสุสานใต้ดิน คาตาคุมไบ', () => [1, 4, 6, 9].filter(f => f <= Math.min(10, ck)).map(f => ({ label: 'เริ่มที่ชั้น ' + f, onSelect: () => enterCata(f) })),
+    { intro: 'ลึก 10 ชั้น ใช้เข็มทิศไม่ได้ ฟังเสียงลมจากช่องทางลง ชั้น 3 5 8 และ 10 มีผู้เฝ้า สถิติลึกสุดชั้น ' + (p.cataBest || 0) }));
 }
 function cataBossFight(A, sc) {
   const f = A.floor, [id, lv] = CATA_BOSS[f], p = G.p;
-  if (f === 20) AudioSys.jingle('j_epic', { vol: 0.8 });
+  if (f === 10) AudioSys.jingle('j_epic', { vol: 0.8 });
   Game.push(CombatScene([{ e: id, lv, boss: true }], {
     city: 3, boss: true, noFlee: true, intro: 'ผู้เฝ้าชั้น ' + f + ' ' + ENEMIES[id].n + '!',
     onWin: txt => {
       A.pois = A.pois.filter(q => q.type !== 'cataboss');
-      if (f < 20) A.pois.push(poi('stairs', A.far[0], A.far[1], 'ช่องลมลงชั้น ' + (f + 1), 'wind'));
+      if (f < 10) A.pois.push(poi('stairs', A.far[0], A.far[1], 'ช่องลมลงชั้น ' + (f + 1), 'wind'));
       p.cataCk = Math.max(p.cataCk || 1, f + 1); let t = txt + ` ทางลงชั้น ${f + 1} เปิดแล้ว`;
-      if (f === 15 && !p.own.acc.includes('bulla')) t += ' ' + giveReward({ acc: 'bulla' });
-      if (f === 20) {
+      if (f === 8 && !p.own.acc.includes('bulla')) t += ' ' + giveReward({ acc: 'bulla' });
+      if (f === 10) {
         p.flags.cerberus = 1; t = txt + ' ' + giveReward({ armor: 'praetoriana', coins: 8000 });
         saveGame(true); AudioSys.jingle('victory', { vol: 0.9 });
         const pages = ['เซอร์เบอรัสล้มลง ประตูนรกใต้จักรวรรดิสั่นสะเทือน', t]; AudioSys.music(null, 196, 900, secretEndingReady() ? 'px_will' : 'mx_ceremony');
@@ -2896,17 +2899,19 @@ function onErrand(type) {
   }
 }
 
-// ===================== แผนที่ขนาดใหญ่ (ผังสมจริง) =====================
+// ===================== แผนที่ขนาดใหญ่ 200 x 200 (ทุกแผนที่ขนาดเท่ากัน) =====================
 // ทุกแผนที่มี: walls (ผนัง), surf (พื้นผิวต่อช่อง ใช้เลือกเสียงเท้า), wname (ชื่อผนังพิเศษ), zones (ย่าน/เขต), zcell (เขตรายช่อง)
 const MK = (x, y) => x + ',' + y;
+const BN = 200, BM = 100;
+const EDGE = { N: [BM, 0], S: [BM, BN - 1], W: [0, BM], E: [BN - 1, BM] };
 function blankArea(base) {
   return Object.assign({ walls: new Set(), water: new Set(), pois: [], enemies: [], veins: new Map(), surf: new Map(), wname: new Map(), zones: [], zcell: new Map(), queue: [] }, base);
 }
 function fillAll(A, name) { for (let y = 0; y < A.h; y++) for (let x = 0; x < A.w; x++) { A.walls.add(MK(x, y)); if (name) A.wname.set(MK(x, y), name); } }
 function carve(A, x, y, s, z) { if (x < 0 || y < 0 || x >= A.w || y >= A.h) return; const k = MK(x, y); A.walls.delete(k); A.wname.delete(k); if (s) A.surf.set(k, s); if (z) A.zcell.set(k, z); }
-function carveRect(A, x0, y0, x1, y1, s, z) { for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) carve(A, x, y, s, z); }
+function carveRect(A, x0, y0, x1, y1, s, z) { for (let y = Math.max(0, Math.min(y0, y1)); y <= Math.min(A.h - 1, Math.max(y0, y1)); y++) for (let x = Math.max(0, Math.min(x0, x1)); x <= Math.min(A.w - 1, Math.max(x0, x1)); x++) carve(A, x, y, s, z); }
 function wallAt(A, x, y, name) { if (x < 0 || y < 0 || x >= A.w || y >= A.h) return; const k = MK(x, y); A.walls.add(k); A.surf.delete(k); if (name) A.wname.set(k, name); }
-function wallRect(A, x0, y0, x1, y1, name) { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) wallAt(A, x, y, name); }
+function wallRect(A, x0, y0, x1, y1, name) { for (let y = Math.max(0, y0); y <= Math.min(A.h - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(A.w - 1, x1); x++) wallAt(A, x, y, name); }
 function carveL(A, x0, y0, x1, y1, s, z, yFirst) {
   let x = x0, y = y0; carve(A, x, y, s, z);
   const stepX = () => { while (x !== x1) { x += Math.sign(x1 - x); carve(A, x, y, s, z); } }, stepY = () => { while (y !== y1) { y += Math.sign(y1 - y); carve(A, x, y, s, z); } };
@@ -2914,14 +2919,16 @@ function carveL(A, x0, y0, x1, y1, s, z, yFirst) {
 }
 // ทางคดเคี้ยว: เดินสุ่มไปหาเป้าหมาย
 function carveWinding(A, x0, y0, x1, y1, s, z, wobble = 0.35) {
-  let x = x0, y = y0, guard = 0; carve(A, x, y, s, z);
-  while ((x !== x1 || y !== y1) && guard++ < 400) {
+  let x = x0, y = y0, guard = 0; const lim = 6 * (Math.abs(x1 - x0) + Math.abs(y1 - y0)) + 60; carve(A, x, y, s, z);
+  while ((x !== x1 || y !== y1) && guard++ < lim) {
     const dx = Math.sign(x1 - x), dy = Math.sign(y1 - y);
     if (Math.random() < wobble) { const side = Math.random() < 0.5 ? -1 : 1; if (dy && x + side > 0 && x + side < A.w - 1) x += side; else if (dx && y + side > 0 && y + side < A.h - 1) y += side; }
     else if (dx && (!dy || Math.random() < 0.5)) x += dx; else if (dy) y += dy;
     carve(A, x, y, s, z);
   }
+  carveL(A, x, y, x1, y1, s, z);
 }
+function ellipseCells(cx, cy, rx, ry, fn) { for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1) fn(x, y); }
 function zone(A, n, x0, y0, x1, y1, o) { A.zones.push(Object.assign({ n, x0, y0, x1, y1 }, o || {})); }
 function zoneAt(A, x, y) {
   if (!A || !A.zones) return null;
@@ -2934,36 +2941,54 @@ function wallName(A, x, y) {
   if (x < 0 || y < 0 || x >= A.w || y >= A.h) return A.edge || (A.kind === 'town' ? 'กำแพงเมือง' : A.kind === 'mine' || A.kind === 'cata' ? 'ผนังหิน' : 'สุดเขตพื้นที่');
   return (A.wname && A.wname.get(MK(x, y))) || A.wdef || (A.kind === 'mine' ? 'ผนังหิน' : A.kind === 'town' ? 'ผนังอาคาร' : 'พุ่มไม้หนาทึบ');
 }
-// ย้ายสถานที่ที่ตกอยู่ในผนังไปยังช่องว่างที่ใกล้ที่สุด
+// ย้ายสถานที่ที่ตกอยู่ในผนังไปยังช่องว่างที่ใกล้ที่สุด (ค้นเป็นวงรอบ)
 function fixPoi(A, p) {
-  if (!A.walls.has(MK(p.x, p.y)) && !A.water.has(MK(p.x, p.y))) return;
-  let best = null, bd = 1e9;
-  for (let y = 0; y < A.h; y++) for (let x = 0; x < A.w; x++) { const k = MK(x, y); if (A.walls.has(k) || A.water.has(k) || A.pois.some(q => q !== p && q.x === x && q.y === y)) continue; const d = Math.abs(x - p.x) + Math.abs(y - p.y); if (d < bd) { bd = d; best = [x, y]; } }
-  if (best) { p.x = best[0]; p.y = best[1]; }
+  const busy = k => A.walls.has(k) || A.water.has(k) || A.pois.some(q => q !== p && q.x + ',' + q.y === k);
+  if (p.x >= 0 && p.y >= 0 && p.x < A.w && p.y < A.h && !busy(MK(p.x, p.y))) return;
+  for (let r = 1; r < Math.max(A.w, A.h); r++) {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+      const x = p.x + dx, y = p.y + dy; if (x < 0 || y < 0 || x >= A.w || y >= A.h) continue;
+      if (!busy(MK(x, y))) { p.x = x; p.y = y; return; }
+    }
+  }
 }
 // ทำให้ทุกจุดสำคัญเดินถึงได้ (เจาะทางตรงไปหาบริเวณที่เดินถึง)
 function ensureReach(A, start, pts, s) {
+  let dist = bfs(A, start.x, start.y);
   for (const p of pts) {
-    let dist = bfs(A, start.x, start.y); if (dist.has(MK(p.x, p.y))) continue;
+    if (dist.has(MK(p.x, p.y))) continue;
     let x = p.x, y = p.y, guard = 0;
-    while (!dist.has(MK(x, y)) && guard++ < 80) { carve(A, x, y, s || A.surf.get(MK(x, y)) || A.terrain); if (Math.abs(start.x - x) > Math.abs(start.y - y)) x += Math.sign(start.x - x); else y += Math.sign(start.y - y); }
+    while (!dist.has(MK(x, y)) && guard++ < 500) { carve(A, x, y, s || A.surf.get(MK(x, y)) || A.terrain); if (Math.abs(start.x - x) > Math.abs(start.y - y)) x += Math.sign(start.x - x); else y += Math.sign(start.y - y); }
+    dist = bfs(A, start.x, start.y);
   }
+  return dist;
 }
-// ตัววางของ: เลือกช่องตามระยะ และกรองตามเขตได้
+// ตัววางของ: สุ่มช่องตามระยะ และกรองตามเขตได้ (สุ่มตัวอย่างก่อน เร็วพอสำหรับแผนที่ใหญ่)
 function zplacer(A, start, dist) {
-  const used = new Set([MK(start.x, start.y), ...A.pois.map(p => MK(p.x, p.y))]);
+  const used = new Set([MK(start.x, start.y)]), cells = [...dist.entries()]; let sorted = null;
   return (minD, prefer, zf) => {
-    const taken = new Set(A.pois.map(p => MK(p.x, p.y))); A.enemies.forEach(e => taken.add(MK(e.x, e.y))); taken.forEach(k => used.add(k));
-    const ok = ([k, d]) => !used.has(k) && !A.water.has(k) && d >= minD && (!zf || (() => { const [x, y] = k.split(',').map(Number); const z = zoneAt(A, x, y); return typeof zf === 'function' ? zf(x, y, z) : z && (Array.isArray(zf) ? zf.includes(z.n) : z.n === zf); })());
-    let cells = [...dist.entries()].filter(ok);
-    if (!cells.length && zf) cells = [...dist.entries()].filter(([k, d]) => !used.has(k) && !A.water.has(k) && d >= minD);
-    if (!cells.length) cells = [...dist.entries()].filter(([k]) => !used.has(k) && !A.water.has(k));
-    if (prefer === 'far') cells.sort((a, b) => b[1] - a[1]), cells = cells.slice(0, Math.max(4, Math.round(cells.length * 0.08)));
-    if (!cells.length) return null;
-    const [k] = U.pick(cells); used.add(k); const [x, y] = k.split(',').map(Number); return { x, y };
+    A.pois.forEach(p => used.add(MK(p.x, p.y))); A.enemies.forEach(e => used.add(MK(e.x, e.y)));
+    const zok = k => { if (!zf) return true; const [x, y] = k.split(',').map(Number); const z = zoneAt(A, x, y); return typeof zf === 'function' ? zf(x, y, z) : !!z && (Array.isArray(zf) ? zf.includes(z.n) : z.n === zf); };
+    const base = c => !used.has(c[0]) && !A.water.has(c[0]) && c[1] >= minD;
+    let pick = null;
+    if (prefer === 'far') {
+      if (!sorted) sorted = cells.slice().sort((a, b) => b[1] - a[1]);
+      const top = []; for (const c of sorted) { if (base(c) && zok(c[0])) top.push(c); if (top.length >= 40) break; }
+      if (top.length) pick = U.pick(top);
+    } else {
+      for (let i = 0; i < 3000 && !pick && cells.length; i++) { const c = cells[Math.floor(Math.random() * cells.length)]; if (base(c) && zok(c[0])) pick = c; }
+      if (!pick) { const all = cells.filter(c => base(c) && zok(c[0])); if (all.length) pick = U.pick(all); }
+    }
+    if (!pick && zf) { const all = cells.filter(base); if (all.length) pick = U.pick(all); }
+    if (!pick) { const all = cells.filter(c => !used.has(c[0]) && !A.water.has(c[0])); if (all.length) pick = U.pick(all); }
+    if (!pick) return null;
+    used.add(pick[0]); const [x, y] = pick[0].split(',').map(Number); return { x, y };
   };
 }
 function faceInward(A, x, y) { const cx = A.cx ?? Math.floor(A.w / 2), cy = A.cy ?? Math.floor(A.h / 2); const a = Math.atan2(cx - x, -(cy - y)); return ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8; }
+// ปิดส่วนที่เดินไปไม่ถึง แล้วจำแผนที่ระยะไว้ใช้วางมอนสเตอร์
+function finish(A, start) { const d = closeUnreachable(A, start); for (const k of A.water) if (!d.has(k)) A.water.delete(k); A.reach = d; return d; }
 
 // ===================== สุ่มแบบกำหนดเมล็ด (ให้ผังเดิมทุกครั้งที่เข้า) =====================
 function withSeed(seed, fn) {
@@ -2971,31 +2996,55 @@ function withSeed(seed, fn) {
   Math.random = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return (s % 1000000) / 1000000; };
   try { return fn(); } finally { Math.random = R; }
 }
-// การเกิดใหม่ของมอนสเตอร์ระหว่างอยู่ในพื้นที่
-function setSpawn(A, list, lvFn, max, every) { A.spawn = { list, lvFn, max, every: every || 22 }; A.spawnT = U.rnd(8, 14); }
-function respawnTick(sc, dt) {
-  const A = sc.area; if (!A.spawn) return;
-  A.spawnT -= dt; if (A.spawnT > 0) return;
-  A.spawnT = A.spawn.every * U.rnd(0.7, 1.3);
-  if (A.enemies.length >= A.spawn.max) return;
-  const { x, y } = G.pos, dist = bfs(A, x, y);
-  const cells = [...dist.entries()].filter(([k, d]) => d >= 10 && d <= 30 && !A.water.has(k) && !A.pois.some(p => MK(p.x, p.y) === k) && !A.enemies.some(e => MK(e.x, e.y) === k));
-  if (!cells.length) return;
-  const n = Math.min(A.spawn.max - A.enemies.length, U.ri(1, 2));
-  for (let i = 0; i < n; i++) {
-    const [k] = U.pick(cells), [ex, ey] = k.split(',').map(Number), e = U.pick(A.spawn.list), elite = !ENEMIES[e].boss && Math.random() < 0.08;
-    A.enemies.push({ e, lv: A.spawn.lvFn() + (elite ? 3 : 0), elite, x: ex, y: ey, t: U.rnd(1, 3), aggro: false });
+// ===================== มอนสเตอร์รอบตัวผู้เล่น (ไม่มีวันหมด) =====================
+// มีอยู่รอบตัวราว 30-40 ตัว ตัวที่ไกลเกิน 55 ก้าวหายไป แล้วเกิดใหม่รอบตัวแทน ตัวที่ถูกฆ่าเกิดใหม่ทดแทนทันที
+const POP_SAFE = ['rest', 'exit', 'caveExit', 'cityIn', 'stairsUp', 'miner', 'lanista', 'merchant', 'patrol', 'traveler', 'mansio', 'citizen', 'arenaSand'];
+function setPop(A, list, lvFn, o) { A.pop = Object.assign({ list, lvFn, n: U.ri(30, 40), t: 0 }, o || {}); }
+function setSpawn(A, list, lvFn) { setPop(A, list, lvFn); }
+function popTick(sc, dt) {
+  const A = sc.area, P = A.pop; if (!P || !A.reach) return;
+  P.t -= dt; if (P.t > 0) return; P.t = 0.5;
+  const { x, y } = G.pos;
+  A.enemies = A.enemies.filter(e => !e.pop || e.aggro || cheb(e.x - x, e.y - y) <= 55);
+  const have = A.enemies.filter(e => e.pop).length, n = Math.max(6, P.n - (A.kind === 'forest' && hasPower('forestfriend') ? 8 : 0));
+  if (have >= n) return;
+  const list = isNight() && P.night ? P.list.concat(P.night) : P.list, want = [];
+  for (const id of activeQuests()) { const d = qdef(id); if (d.c !== A.c) continue; d.o.forEach(o => { if (o.t === 'kill' && o.e && list.includes(o.e)) want.push(o.e); }); }
+  const first = !P.filled; P.filled = 1;
+  let need = n - have, tries = 0; const minD = first ? 8 : 12;
+  while (need > 0 && tries++ < 600) {
+    const ex = x + U.ri(-50, 50), ey = y + U.ri(-50, 50); if (cheb(ex - x, ey - y) < minD) continue;
+    const k = MK(ex, ey); if (!A.reach.has(k) || A.walls.has(k) || A.water.has(k)) continue;
+    if (P.ok && !P.ok(ex, ey)) continue;
+    if (A.pois.some(p => cheb(p.x - ex, p.y - ey) <= (POP_SAFE.includes(p.type) ? 5 : 0))) continue;
+    if (A.enemies.some(e => e.x === ex && e.y === ey)) continue;
+    const e = want.length && Math.random() < 0.15 ? U.pick(want) : U.pick(list), elite = A.kind !== 'via' && !ENEMIES[e].boss && Math.random() < 0.08;
+    A.enemies.push({ e, lv: P.lvFn(e) + (elite ? 3 : 0), elite, x: ex, y: ey, t: U.rnd(1, 3), aggro: false, pop: 1 });
+    need--;
   }
 }
+function respawnTick(sc, dt) { popTick(sc, dt); }
+// ป้ายบอกทางที่ทางแยกใหญ่
+const SIGN_SKIP = ['herb', 'tree', 'chest', 'nest', 'grape', 'citizen', 'find', 'secret', 'ecoin', 'house', 'flavor', 'stairsUp'];
+function signText(A, x, y) {
+  const out = [];
+  for (const d of [0, 2, 4, 6]) {
+    const best = A.pois.filter(p => !p.hidden && !p.walker && !SIGN_SKIP.includes(p.type) && cheb(p.x - x, p.y - y) >= 3)
+      .map(p => ({ p, a: Math.abs(relAngle(p.x - x, p.y - y, d)), dd: cheb(p.x - x, p.y - y) })).filter(o => o.a <= Math.PI / 4 + 0.01).sort((a, b) => a.dd - b.dd)[0];
+    if (best) out.push('ทิศ' + COMPASS[d] + ' ' + best.p.n + ' ' + best.dd + ' ก้าว');
+  }
+  return out.length ? 'ป้ายบอกทาง. ' + out.join('. ') : '';
+}
+function addSign(A, x, y) { (A.signs = A.signs || new Set()).add(MK(x, y)); }
 
-// ===================== เมือง: ผังโรมัน 51 x 51 =====================
+// ===================== เมือง: ผังโรมัน 200 x 200 =====================
 const TOWN_GATES = {
   1: { gateForest: 'W', gateMine: 'N', gateA3: 'E', cart: 'S' }, 2: { gateForest: 'W', gateA3: 'N', gateMine: 'E', cart: 'S' },
   3: { gateForest: 'W', gateMine: 'N', gateA3: 'E', cart: 'S' }, 4: { gateForest: 'W', cart: 'N', gateMine: 'E', gateA3: 'S' },
   5: { gateForest: 'W', gateMine: 'N', gateA3: 'E', cart: 'S' }, 6: { gateForest: 'W', gateA3: 'N', gateMine: 'E', cart: 'S' },
   7: { gateForest: 'W', gateA3: 'N', gateMine: 'E', cart: 'S' },
 };
-const GATE_XY = { N: [25, 0], S: [25, 50], W: [0, 25], E: [50, 25] };
+const GATE_XY = EDGE;
 const GATE_TH = { N: 'เหนือ', S: 'ใต้', W: 'ตะวันตก', E: 'ตะวันออก' };
 const TOWN_STYLE = {
   1: { road: 'dirt', side: 'grass', forum: 'grass', edge: 'รั้วไม้ของหมู่บ้าน', wdef: 'บ้านชาวนา', forumN: 'ลานหมู่บ้าน' },
@@ -3006,117 +3055,175 @@ const TOWN_STYLE = {
   6: { road: 'gravel', side: 'glass', forum: 'marble', edge: 'กำแพงน้ำแข็ง', wdef: 'อาคารหิมะปกคลุม', forumN: 'ฟอรุม' },
   7: { road: 'debris', side: 'debris', forum: 'marble', edge: 'กำแพงเมืองที่พังทลาย', wdef: 'ซากอาคาร', forumN: 'ฟอรุมเก่า' },
 };
-const CITIZEN_N = ['ชาวเมืองชื่อลูเซีย', 'ช่างปั้นหม้อชื่อกาโย', 'แม่ค้าชื่อเทอร์เทีย', 'ทหารปลดประจำการชื่อเซ็กตุส', 'เด็กส่งของชื่อมาร์คัส', 'นักเรียนชื่อเฟลิกซ์', 'คนตักน้ำชื่อดิโด', 'ชาวประมงชื่อนิโก', 'หญิงชราชื่อโอคตาเวีย', 'นักดนตรีชื่อออร์ฟิโอ', 'ทาสที่เป็นอิสระชื่อทีโร', 'คนเลี้ยงแพะชื่อพาน'];
+const CITIZEN_N = ['ชาวเมืองชื่อลูเซีย', 'ช่างปั้นหม้อชื่อกาโย', 'แม่ค้าชื่อเทอร์เทีย', 'ทหารปลดประจำการชื่อเซ็กตุส', 'เด็กส่งของชื่อมาร์คัส', 'นักเรียนชื่อเฟลิกซ์', 'คนตักน้ำชื่อดิโด', 'ชาวประมงชื่อนิโก', 'หญิงชราชื่อโอคตาเวีย', 'นักดนตรีชื่อออร์ฟิโอ', 'ทาสที่เป็นอิสระชื่อทีโร', 'คนเลี้ยงแพะชื่อพาน',
+  'ช่างไม้ชื่อฟาบริซิโอ', 'คนทำขนมปังชื่อพิสโตร', 'ช่างย้อมผ้าชื่อเวรา', 'คนขายน้ำมันมะกอกชื่อโอลีวา', 'ช่างตัดผมชื่อทอนซอร์', 'นักกวีชื่อเวอร์จิล', 'คนขับเกวียนชื่อแอกเซล', 'หมอตำแยชื่อมายา', 'คนเฝ้าประตูชื่อยานุส', 'นักบวชฝึกหัดชื่อพิอุส',
+  'ช่างทองชื่อออรีอุส', 'แม่ค้าปลาชื่อพิสคา', 'เด็กเลี้ยงห่านชื่อแอนเซอร์', 'คนกวาดถนนชื่อสโคปา', 'นักมวยปล้ำชื่อลุคตา', 'ช่างทอผ้าชื่อเทลา', 'คนขายดอกไม้ชื่อฟลอรา', 'คนเล่าเรื่องชื่อฟาบูลา', 'ทหารยามชื่อคุสตอส', 'คนจุดตะเกียงชื่อลูเมน'];
+const TOWN_DIST = [
+  ['ย่านวิลล่าคนรวย', 'ย่านห้องสมุดและโรงเรียน', 'ย่านทหาร', 'ค่ายทหารรักษาเมือง'],
+  ['ย่านสวนสาธารณะ', 'ย่านวิหาร', 'ย่านบ้านพัก', 'ย่านโรงเตี๊ยมและคอกม้า'],
+  ['ย่านตลาดใหญ่', 'ย่านตลาด', 'ย่านช่างฝีมือ', 'ย่านโรงงานช่าง'],
+  ['ย่านคนจน', 'ย่านบ่อน้ำ', 'ย่านโรงละคร', 'ย่านสนามกีฬา']];
+const TOWN_LINES = [1, 20, 40, 60, 80, 100, 120, 140, 160, 180, 198];
 function makeTown(c) {
   return withSeed(100 + c, () => makeTown0(c));
 }
 function makeTown0(c) {
-  const C = CITIES[c], ST = TOWN_STYLE[c] || TOWN_STYLE[3], N = 51;
-  const A = blankArea({ kind: 'town', c, n: C.n, w: N, h: N, cx: 25, cy: 25, terrain: C.terrain[0], amb: C.amb[0], edge: ST.edge, wdef: ST.wdef });
+  const C = CITIES[c], ST = TOWN_STYLE[c] || TOWN_STYLE[3], N = BN, M = BM;
+  const A = blankArea({ kind: 'town', c, n: C.n, w: N, h: N, cx: M, cy: M, terrain: C.terrain[0], amb: C.amb[0], edge: ST.edge, wdef: ST.wdef });
   fillAll(A);
-  carveRect(A, 1, 1, 49, 1, ST.side); carveRect(A, 1, 49, 49, 49, ST.side); carveRect(A, 1, 1, 1, 49, ST.side); carveRect(A, 49, 1, 49, 49, ST.side);
-  for (const v of [8, 16, 34, 42]) { carveRect(A, v, 1, v, 49, ST.side); carveRect(A, 1, v, 49, v, ST.side); }
-  for (const v of [4, 12, 20]) carveRect(A, v, 39, v, 49, 'dirt'); carveRect(A, 1, 45, 23, 45, 'dirt');
-  if (c === 5) for (const v of [4, 12, 20, 30, 38, 46]) { carveRect(A, v, 1, v, 49, 'dirt'); carveRect(A, 1, v, 49, v, 'dirt'); }
-  carveRect(A, 24, 0, 26, 50, ST.road); carveRect(A, 0, 24, 50, 26, ST.road);
-  carveRect(A, 19, 19, 31, 31, ST.forum);
-  carveRect(A, 2, 2, 7, 7, 'grass', 'สวนวิลล่า'); carveRect(A, 9, 2, 15, 6, 'grass', 'สวนวิลล่า');
-  carveRect(A, 36, 2, 47, 7, 'dirt', 'ลานฝึกทหาร'); carveRect(A, 36, 43, 47, 47, 'concrete', 'โรงละคร'); carveRect(A, 2, 28, 14, 32, 'tile', 'ลานตลาด');
-  for (let i = 0; i < N; i++) for (const [x, y] of [[0, i], [N - 1, i], [i, 0], [i, N - 1]]) if (A.walls.has(MK(x, y))) A.wname.set(MK(x, y), ST.edge);
-  for (const d of ['N', 'S', 'W', 'E']) { const [gx, gy] = GATE_XY[d]; for (const o of [-1, 1]) { const x = d === 'N' || d === 'S' ? gx + o : gx, y = d === 'N' || d === 'S' ? gy : gy + o; wallAt(A, x, y, ST.edge); } }
-  zone(A, 'ย่านคนรวย', 0, 0, 23, 11); zone(A, 'ย่านวิหาร', 0, 12, 23, 23); zone(A, 'ย่านทหาร', 27, 0, 50, 11); zone(A, 'ย่านบ้านพัก', 27, 12, 50, 23);
-  zone(A, 'ย่านตลาด', 0, 27, 23, 38, { amb: 'market' }); zone(A, 'ย่านคนจน', 0, 39, 23, 50); zone(A, 'ย่านช่างฝีมือ', 27, 27, 50, 38, { amb: 'forge' }); zone(A, 'ย่านโรงละครและสนาม', 27, 39, 50, 50);
-  zone(A, 'ถนนคาร์โด', 24, 0, 26, 50); zone(A, 'ถนนเดคูมานุส', 0, 24, 50, 26); zone(A, ST.forumN, 19, 19, 31, 31);
-  zone(A, 'สวนวิลล่า', -1, -1, -1, -1); zone(A, 'ลานฝึกทหาร', -1, -1, -1, -1); zone(A, 'โรงละคร', -1, -1, -1, -1); zone(A, 'ลานตลาด', -1, -1, -1, -1, { amb: 'market' });
+  for (let i = 0; i < N; i++) for (const [x, y] of [[0, i], [N - 1, i], [i, 0], [i, N - 1]]) A.wname.set(MK(x, y), ST.edge);
+  // ถนนรอบในกำแพง ถนนรองทุก 20 ก้าว
+  for (const v of TOWN_LINES) { if (v === 100) continue; carveRect(A, v, 1, v, N - 2, ST.side); carveRect(A, 1, v, N - 2, v, ST.side); }
+  // ซอยในบล็อก (ย่านคนจนมีซอยถี่กว่า)
+  for (let i = 0; i < TOWN_LINES.length - 1; i++) for (let j = 0; j < TOWN_LINES.length - 1; j++) {
+    const x0 = TOWN_LINES[i] + (TOWN_LINES[i] === 100 ? 2 : 1), x1 = TOWN_LINES[i + 1] - (TOWN_LINES[i + 1] === 100 ? 2 : 1);
+    const y0 = TOWN_LINES[j] + (TOWN_LINES[j] === 100 ? 2 : 1), y1 = TOWN_LINES[j + 1] - (TOWN_LINES[j + 1] === 100 ? 2 : 1);
+    if (x1 - x0 < 6 || y1 - y0 < 6) continue;
+    const poor = x1 < 50 && y0 > 150, mx = (x0 + x1) >> 1, my = (y0 + y1) >> 1;
+    if (poor || Math.random() < 0.55) carveRect(A, mx, y0 - 1, mx, y1 + 1, poor ? 'dirt' : ST.side);
+    if (poor || Math.random() < 0.35) carveRect(A, x0 - 1, my, x1 + 1, my, poor ? 'dirt' : ST.side);
+    if (Math.random() < 0.3) carveRect(A, mx - 1, my - 1, mx + 1, my + 1, ST.side);
+  }
+  if (c === 5) for (let v = 10; v < N - 1; v += 20) { carveRect(A, v, 1, v, N - 2, 'dirt'); carveRect(A, 1, v, N - 2, v, 'dirt'); }
+  // ย่าน 16 ย่าน
+  TOWN_DIST.forEach((row, j) => row.forEach((n, i) => zone(A, n, i * 50, j * 50, i * 50 + 49, j * 50 + 49, n.includes('ตลาด') ? { amb: 'market' } : n.includes('ช่าง') ? { amb: 'forge' } : {})));
+  // ถนนหลัก ลานกลางเมือง
+  carveRect(A, 99, 1, 101, N - 2, ST.road); carveRect(A, 1, 99, N - 2, 101, ST.road);
+  carveRect(A, 86, 86, 114, 114, ST.forum);
+  zone(A, 'ถนนคาร์โด สายเหนือใต้', 99, 0, 101, N - 1); zone(A, 'ถนนเดคูมานุส สายตะวันออกตะวันตก', 0, 99, N - 1, 101); zone(A, ST.forumN, 86, 86, 114, 114);
+  // สถานที่กว้าง ๆ ในแต่ละย่าน
+  const sea = c === 4;
+  const spec = (n, x0, y0, x1, y1, s, o) => { if (sea && y1 > 158) { y1 = 158; if (y1 - y0 < 6) return false; } carveRect(A, x0, y0, x1, y1, s, n); zone(A, n, -1, -1, -1, -1, o); return true; };
+  const trees = (x0, y0, x1, y1, p, name) => { for (let y = y0 + 1; y < y1; y++) for (let x = x0 + 1; x < x1; x++) if ((x + y) % 7 && Math.random() < p) wallAt(A, x, y, name); };
+  spec('สวนวิลล่า', 6, 6, 36, 36, 'grass'); trees(6, 6, 36, 36, 0.08, 'ต้นไม้ในสวนวิลล่า'); carveRect(A, 21, 6, 21, 36, 'tile', 'สวนวิลล่า');
+  spec('ลานซ้อมรบ', 104, 6, 140, 36, 'dirt');
+  spec('ค่ายทหารรักษาเมือง', 152, 6, 192, 36, 'dirt'); for (let x = 156; x <= 186; x += 6) for (const y of [12, 26]) wallRect(A, x, y, x + 2, y + 2, 'เต็นท์ทหาร');
+  spec('สวนสาธารณะ', 6, 56, 36, 94, 'grass'); trees(6, 56, 36, 94, 0.1, 'ต้นไม้ในสวนสาธารณะ'); ellipseCells(21, 75, 5, 4, (x, y) => wallAt(A, x, y, 'สระน้ำในสวน'));
+  if (c === 1) spec('คอกแพะ', 156, 56, 188, 94, 'grass'); else spec('คอกม้า', 156, 56, 192, 94, 'dirt');
+  spec('ลานตลาดใหญ่', 6, 106, 42, 140, 'tile', { amb: 'market' }); for (let y = 110; y <= 136; y += 4) for (let x = 10; x <= 38; x++) if (x % 8) wallAt(A, x, y, 'แผงขายของ');
+  spec('ลานโรงงาน', 156, 106, 192, 140, 'gravel', { amb: 'forge' });
+  spec('ลานบ่อน้ำ', 56, 156, 78, 176, 'tile');
+  if (spec('โรงละคร', 106, 156, 140, 190, 'concrete')) for (let y = 160; y <= 186; y += 3) for (let x = 108; x <= 138; x++) if (Math.abs(x - 123) > 1 && Math.hypot(x - 123, y - 190) > 10) wallAt(A, x, y, 'ขั้นอัฒจันทร์หิน');
+  if (spec('สนามกีฬา', 156, 156, 192, 192, 'dirt')) wallRect(A, 166, 170, 182, 178, 'เกาะกลางสนาม');
   const fl = (x, y, n, snd, say) => A.pois.push(poi('flavor', x, y, n, snd, { say }));
   if (c === 1) {
-    carveRect(A, 36, 12, 41, 20, 'grass', 'คอกแพะ'); zone(A, 'คอกแพะ', -1, -1, -1, -1);
-    carveRect(A, 46, 1, 46, 49, 'water', 'ริมลำธาร'); zone(A, 'ริมลำธาร', -1, -1, -1, -1, { amb: 'stream' }); carveRect(A, 43, 24, 49, 26, 'wood');
-    fl(46, 36, 'โรงโม่น้ำ', 'water', 'กังหันโรงโม่น้ำหมุนเอี๊ยดอ๊าด น้ำในลำธารใสเย็น'); fl(38, 16, 'คอกแพะ', 'goat', 'แพะร้องแบ๊ะ ๆ กระดิ่งคอดังกรุ๊งกริ๊ง');
+    carveRect(A, 193, 1, 195, N - 2, 'mud', 'ริมลำธาร'); carveRect(A, 194, 1, 194, N - 2, 'water', 'ริมลำธาร'); zone(A, 'ริมลำธาร', -1, -1, -1, -1, { amb: 'stream' });
+    fl(194, 130, 'โรงโม่น้ำ', 'water', 'กังหันโรงโม่น้ำหมุนเอี๊ยดอ๊าด น้ำในลำธารใสเย็น'); fl(172, 75, 'คอกแพะ', 'goat', 'แพะร้องแบ๊ะ ๆ กระดิ่งคอดังกรุ๊งกริ๊ง');
   }
   if (c === 2) {
-    wallRect(A, 45, 0, 50, 50, 'หน้าผาสูงชัน'); carveRect(A, 45, 25, 50, 25, 'rock', 'ทางลงหน้าผา'); zone(A, 'ทางลงหน้าผา', -1, -1, -1, -1);
-    zone(A, 'ริมหน้าผา', 43, 0, 44, 50); zone(A, 'ถนนขั้นบันได', 24, 0, 26, 15); fl(42, 4, 'จุดชมวิวริมหน้าผา', 'wind', 'ลมแรงพัดขึ้นมาจากหุบเขา ระวังอย่าเดินเลยขอบ');
+    wallRect(A, 190, 1, 198, 198, 'หน้าผาสูงชัน'); carveRect(A, 190, 100, 199, 100, 'rock', 'ทางลงหน้าผา'); zone(A, 'ทางลงหน้าผา', -1, -1, -1, -1);
+    zone(A, 'ริมหน้าผา', 186, 0, 189, N - 1); carveRect(A, 189, 1, 189, 198, 'rock', 'ริมหน้าผา'); fl(189, 20, 'จุดชมวิวริมหน้าผา', 'wind', 'ลมแรงพัดขึ้นมาจากหุบเขา ระวังอย่าเดินเลยขอบ');
   }
-  if (c === 3) { fl(6, 30, 'แผงตลาดฟอรุม', null, 'พ่อค้าตะโกนขายผ้าไหมและเครื่องเทศ'); fl(31, 22, 'บาซิลิกา', null, 'โถงศาลขนาดใหญ่ เสียงก้องสะท้อนเพดานสูง'); }
-  if (c === 4) {
-    wallRect(A, 0, 42, 50, 50, 'ทะเล'); carveRect(A, 1, 41, 49, 41, 'wood', 'ท่าเรือ');
-    for (const px of [8, 25, 42]) carveRect(A, px, 41, px, px === 25 ? 50 : 49, 'wood', 'ท่าเทียบเรือ');
-    zone(A, 'ท่าเรือ', 0, 40, 50, 41, { amb: 'harbor' }); zone(A, 'ท่าเทียบเรือ', 0, 42, 50, 50, { amb: 'harbor' });
-    fl(42, 49, 'ประภาคารหินเก่า', 'lighthouse', 'ประภาคารหินตั้งอยู่ปลายท่า เสียงคลื่นกระทบเสาหิน'); fl(8, 49, 'โกดังสินค้า', null, 'ลังไม้และกระสอบเกลือวางซ้อนกันสูง');
+  if (c === 3) { fl(70, 130, 'แผงตลาดฟอรุม', null, 'พ่อค้าตะโกนขายผ้าไหมและเครื่องเทศ'); fl(120, 70, 'บาซิลิกา', null, 'โถงศาลขนาดใหญ่ เสียงก้องสะท้อนเพดานสูง'); }
+  if (sea) {
+    wallRect(A, 1, 170, 198, 198, 'ทะเล'); carveRect(A, 1, 168, 198, 169, 'wood', 'ท่าเรือ');
+    for (const px of [40, 100, 160]) carveRect(A, px, 170, px, px === 100 ? 199 : 196, 'wood', 'ท่าเทียบเรือ');
+    zone(A, 'ท่าเรือ', 0, 160, N - 1, 169, { amb: 'harbor' }); zone(A, 'ท่าเทียบเรือ', 0, 170, N - 1, N - 1, { amb: 'harbor' });
+    fl(160, 196, 'ประภาคารหินเก่า', 'lighthouse', 'ประภาคารหินตั้งอยู่ปลายท่า เสียงคลื่นกระทบเสาหิน'); fl(40, 167, 'โกดังสินค้า', null, 'ลังไม้และกระสอบเกลือวางซ้อนกันสูง');
   }
-  if (c === 5) fl(6, 34, 'ตลาดอูฐ', null, 'อูฐร้องครางต่ำ ๆ กลิ่นเครื่องเทศลอยมาตามลม');
-  if (c === 6) { for (let y = 2; y <= 48; y += 3) carve(A, 25, y, 'glass'); fl(40, 10, 'หอระฆังน้ำแข็ง', 'bell', 'ระฆังน้ำแข็งแกว่งตามลม ส่งเสียงใสเย็นยะเยือก'); }
-  fl(42, 45, 'โรงละคร', null, 'อัฒจันทร์หินครึ่งวงกลม นักแสดงกำลังซ้อมบทกวี'); fl(4, 4, 'สวนวิลล่า', null, 'สวนของคนรวย มีน้ำพุเล็ก ๆ และกลิ่นดอกไม้');
+  if (c === 5) fl(24, 123, 'ตลาดอูฐ', null, 'อูฐร้องครางต่ำ ๆ กลิ่นเครื่องเทศลอยมาตามลม');
+  if (c === 6) { for (let y = 2; y <= 197; y += 3) carve(A, 100, y, 'glass'); fl(160, 40, 'หอระฆังน้ำแข็ง', 'bell', 'ระฆังน้ำแข็งแกว่งตามลม ส่งเสียงใสเย็นยะเยือก'); }
+  fl(21, 21, 'สวนวิลล่า', null, 'สวนของคนรวย มีน้ำพุเล็ก ๆ และกลิ่นดอกไม้'); fl(21, 82, 'สระน้ำในสวนสาธารณะ', 'water', 'เป็ดว่ายน้ำในสระ เด็ก ๆ โยนเศษขนมปังให้');
+  fl(122, 21, 'ลานซ้อมรบ', null, 'ทหารฝึกฟันดาบกับหุ่นฟาง เสียงโล่กระทบกันดังสนั่น'); fl(172, 20, 'ค่ายทหารรักษาเมือง', null, 'เต็นท์ทหารเรียงเป็นแถว นายร้อยตะโกนสั่งการ');
+  fl(75, 25, 'โรงเรียนของนักปราชญ์', null, 'เด็ก ๆ ท่องตัวอักษรละตินพร้อมกัน ครูเคาะไม้เรียวบนโต๊ะ');
+  if (c !== 1) fl(174, 75, 'คอกม้า', null, 'ม้าเคี้ยวหญ้าแห้ง คนเลี้ยงม้ากำลังแปรงขนให้');
+  fl(24, 104, 'ลานตลาดใหญ่', null, 'แผงขายของเรียงเป็นแถวยาว พ่อค้าแม่ขายตะโกนเรียกลูกค้า'); fl(174, 123, 'ลานโรงงาน', null, 'เสียงเลื่อยไม้และค้อนดังทั้งวัน กลิ่นขี้เลื่อยลอยฟุ้ง');
+  fl(24, 174, 'ศาลเจ้าเล็กของคนจน', 'temple', 'แท่นหินเล็ก ๆ มีดอกไม้แห้งกับขนมปังวางบูชา'); fl(67, 166, 'ลานบ่อน้ำ', 'water', 'ผู้หญิงมาตักน้ำและคุยกันเสียงดัง');
+  if (!sea) { fl(123, 192, 'โรงละคร', null, 'อัฒจันทร์หินครึ่งวงกลม นักแสดงกำลังซ้อมบทกวี'); fl(174, 160, 'สนามกีฬา', null, 'นักวิ่งวิ่งรอบสนาม ผู้ชมโห่ร้องเชียร์'); }
+  else fl(123, 150, 'โรงละคร', null, 'อัฒจันทร์หินครึ่งวงกลม นักแสดงกำลังซ้อมบทกวี');
+  // ประตูเมือง
   const G4 = TOWN_GATES[c] || TOWN_GATES[3];
   for (const [type, d] of Object.entries(G4)) {
     const [x, y] = GATE_XY[d]; carve(A, x, y, ST.road);
     if (type === 'cart') A.pois.push(poi('cart', x, y, 'ลานเกวียน ประตูทิศ' + GATE_TH[d], 'cart'));
     else A.pois.push(poi('cityOut', x, y, 'ประตูเมืองทิศ' + GATE_TH[d] + ' ออกชานเมือง ทางไป' + (type === 'gateForest' ? C.forest.n : type === 'gateMine' ? C.mine.n : AREA3[c].n), type, { to: type, dir: d }));
   }
+  // สถานที่สำคัญ อยู่ไม่เกิน 30 ก้าวจากลานกลางเมือง
   A.pois.push(
-    poi('fountain', 25, 25, c === 5 ? 'บ่อน้ำกลางเมือง' : 'น้ำพุกลางเมือง', 'fountain'), poi('leader', 25, 20, C.leader, 'leader'),
-    poi('temple', 12, 16, 'วิหาร', 'temple'), poi('thermae', 8, 20, 'โรงอาบน้ำ', 'thermae'), poi('library', 12, 8, 'ห้องสมุด', 'press'),
-    poi('training', 42, 8, 'ลานฝึกทหาร', 'smith'), poi('inn', 34, 20, 'โรงเตี๊ยม', 'inn'), poi('apothecary', 8, 30, 'ร้านยา', 'apothecary'),
-    poi('fair', 10, 30, 'ตลาดนัดพ่อค้าเร่', 'chest'), poi('smith', 34, 30, 'ร้านช่างตีเหล็ก', 'smith'), poi('well', 16, 44, 'บ่อน้ำสาธารณะ', 'water'),
-    poi('npc', 42, 16, NPCS[c][0], 'npc', { idx: 0 }), poi('npc', 16, 34, NPCS[c][1], 'npc', { idx: 1 }), poi('npc', 34, 34, NPCS[c][2], 'npc', { idx: 2 }),
-    poi('npc', 25, 30, NPCS[c][3], 'npc', { idx: 3 }), poi('npc', 30, 25, NPCS[c][4], 'npc', { idx: 4 }), poi('npc', 4, 45, NPCS[c][5], 'npc', { idx: 5 }));
-  if (C.secretIn === 'town' && !G.p.souls.includes(c)) A.pois.push(poi('secret', 20, 1, 'บ่อเก่าหลังวิหาร', 'secret', { hidden: 1 }));
-  if (c === 7 && G.p.flags.final) A.pois.push(poi('endless', 30, 30, 'ประตูสู่ขอบไร้สิ้นสุด', 'endless'));
-  if (c === 3) { A.pois.push(poi('circus', 49, 40, 'สนามแข่งรถม้า', 'circus')); if (!G.p.flags.cata) A.pois.push(poi('cataDoor', 12, 1, 'ประตูหินหลังวิหาร', 'wind', { hidden: 1 })); }
-  for (const id of activeQuests()) { const d = qdef(id); if (d.c === c && d.o[0].t === 'tax') { const s = qst(id), done = s.h || []; [[1, 1], [49, 1], [1, 49], [49, 49]].forEach(([x, y], k) => { if (!done.includes(k) && s.prog[0] < 4) A.pois.push(poi('house', x, y, 'บ้านผู้เสียภาษีหลังที่ ' + (k + 1), 'npc', { q: id, h: k })); }); } }
+    poi('fountain', 100, 100, c === 5 ? 'บ่อน้ำกลางเมือง' : 'น้ำพุกลางเมือง', 'fountain'), poi('leader', 100, 88, C.leader, 'leader'),
+    poi('temple', 80, 80, 'วิหาร', 'temple'), poi('thermae', 80, 92, 'โรงอาบน้ำ', 'thermae'), poi('library', 92, 80, 'ห้องสมุด', 'press'),
+    poi('training', 120, 80, 'ลานฝึกทหาร', 'smith'), poi('inn', 120, 92, 'โรงเตี๊ยม', 'inn'), poi('apothecary', 80, 110, 'ร้านยา', 'apothecary'),
+    poi('fair', 92, 120, 'ตลาดนัดพ่อค้าเร่', 'chest'), poi('smith', 120, 110, 'ร้านช่างตีเหล็ก', 'smith'), poi('well', 108, 120, 'บ่อน้ำสาธารณะ', 'water'),
+    poi('npc', 110, 80, NPCS[c][0], 'npc', { idx: 0 }), poi('npc', 80, 120, NPCS[c][1], 'npc', { idx: 1 }), poi('npc', 120, 120, NPCS[c][2], 'npc', { idx: 2 }),
+    poi('npc', 100, 112, NPCS[c][3], 'npc', { idx: 3 }), poi('npc', 112, 100, NPCS[c][4], 'npc', { idx: 4 }), poi('npc', 88, 100, NPCS[c][5], 'npc', { idx: 5 }));
+  if (C.secretIn === 'town' && !G.p.souls.includes(c)) A.pois.push(poi('secret', 70, 72, 'บ่อเก่าหลังวิหาร', 'secret', { hidden: 1 }));
+  if (c === 7 && G.p.flags.final) A.pois.push(poi('endless', 110, 110, 'ประตูสู่ขอบไร้สิ้นสุด', 'endless'));
+  if (c === 3) { A.pois.push(poi('circus', 174, 186, 'สนามแข่งรถม้า', 'circus')); if (!G.p.flags.cata) A.pois.push(poi('cataDoor', 72, 70, 'ประตูหินหลังวิหาร', 'wind', { hidden: 1 })); }
+  for (const id of activeQuests()) { const d = qdef(id); if (d.c === c && d.o[0].t === 'tax') { const s = qst(id), done = s.h || []; [[20, 20], [180, 20], [20, 180], [180, 160]].forEach(([x, y], k) => { if (!done.includes(k) && s.prog[0] < 4) A.pois.push(poi('house', x, y, 'บ้านผู้เสียภาษีหลังที่ ' + (k + 1), 'npc', { q: id, h: k })); }); } }
   if (c === 7) {
-    const cand = U.shuffle([...Array(N * N)].map((_, i) => [i % N, Math.floor(i / N)]).filter(([x, y]) => !A.walls.has(MK(x, y)) && !(x >= 19 && x <= 31 && y >= 19 && y <= 31) && !A.pois.some(p => Math.abs(p.x - x) + Math.abs(p.y - y) <= 1)));
-    let n = 0; for (const [x, y] of cand) { if (n >= 70) break; wallAt(A, x, y, 'ซากกำแพงพังขวางทาง'); const dist = bfs(A, 25, 25); if (A.pois.every(p => dist.has(MK(p.x, p.y)))) n++; else carve(A, x, y, 'debris'); }
+    const cand = U.shuffle([...Array(N * N)].map((_, i) => [i % N, Math.floor(i / N)]).filter(([x, y]) => !A.walls.has(MK(x, y)) && Math.abs(x - 100) > 2 && Math.abs(y - 100) > 2 && cheb(x - 100, y - 100) > 16 && !A.pois.some(p => cheb(p.x - x, p.y - y) <= 2)));
+    cand.slice(0, 600).forEach(([x, y]) => wallAt(A, x, y, 'ซากกำแพงพังขวางทาง'));
   }
   A.pois.forEach(p => fixPoi(A, p));
-  ensureReach(A, { x: 25, y: 25 }, A.pois, ST.side);
-  // ชาวเมืองที่เดินไปมา
-  const dist = bfs(A, 25, 25), streets = [...dist.keys()].filter(k => !A.pois.some(p => MK(p.x, p.y) === k));
-  U.shuffle(CITIZEN_N.slice()).slice(0, 10).forEach(n => { const [x, y] = U.pick(streets).split(',').map(Number); A.pois.push(poi('citizen', x, y, n, 'npc', { walker: 1 })); });
-  A.landmarks = A.pois.filter(p => p.type === 'temple' || p.type === 'fountain');
+  const dist = ensureReach(A, { x: M, y: M }, A.pois, ST.side);
+  // ป้ายบอกทางที่ทางแยกของถนนหลัก
+  for (const v of TOWN_LINES) { if (v === 1 || v === 198) continue; addSign(A, 100, v); addSign(A, v, 100); }
+  // ชาวเมืองที่เดินไปมา 30 คน
+  const streets = [...dist.keys()].filter(k => !A.pois.some(p => MK(p.x, p.y) === k) && !A.water.has(k));
+  U.shuffle(CITIZEN_N.slice()).slice(0, 30).forEach(n => { const [x, y] = U.pick(streets).split(',').map(Number); A.pois.push(poi('citizen', x, y, n, 'npc', { walker: 1 })); });
+  A.landmarks = A.pois.filter(p => ['temple', 'fountain', 'cityOut', 'cart'].includes(p.type));
   townEmitters(A, c);
   return A;
 }
 
-// ===================== ชานเมือง 61 x 61 =====================
-const SUB_XY = { N: [30, 0], S: [30, 60], W: [0, 30], E: [60, 30] };
-const CITY_IN = { N: [30, 17], S: [30, 43], W: [17, 30], E: [43, 30] };
+// ===================== ชานเมือง 200 x 200 (เมืองอยู่ตรงกลาง) =====================
+const SUB_XY = EDGE;
+const CITY_IN = { N: [100, 59], S: [100, 141], W: [59, 100], E: [141, 100] };
 function makeSuburb(c) {
   const A = withSeed(200 + c, () => makeSuburb0(c));
-  const start = { x: 30, y: 17, f: 0 }, dist = bfs(A, start.x, start.y), place = zplacer(A, start, dist);
   const lv = () => areaLevel(c, U.rnd(0, 0.15)), list = CITIES[c].forest.e.slice(0, 2);
-  spawnEnemies(A, list, 10, lv, m => place(Math.max(m, 8), null, (x, y, z) => !(z && z.n === 'ถนนสายหลัก')));
-  if (isNight()) { spawnEnemies(A, ['bandit'], U.ri(2, 4), () => areaLevel(c, 0.3), place); spawnEnemies(A, ['lemures'], U.ri(1, 3), () => areaLevel(c, 0.35), m => place(m, null, 'สุสานริมถนน')); }
-  setSpawn(A, isNight() ? list.concat(['bandit']) : list, lv, 16, 28);
+  setPop(A, list, lv, { night: ['bandit', 'lemures'], ok: (x, y) => { const z = zoneAt(A, x, y); return !(z && (z.n === 'ถนนสายหลัก' || z.n === 'ทางรอบกำแพง')); } });
   return A;
 }
 function makeSuburb0(c) {
-  const C = CITIES[c], N = 61, base = C.terrain[1] === 'sand' ? 'dirt' : C.terrain[1] === 'snow' ? 'gravel' : 'grass';
-  const A = blankArea({ kind: 'sub', c, n: 'ชานเมือง' + C.n, w: N, h: N, cx: 30, cy: 30, terrain: base, amb: c === 1 ? 'village' : c === 4 ? 'harbor' : C.amb[1], wdef: 'ต้นไม้และพุ่มไม้', edge: 'ป่าทึบสุดเขตชานเมือง' });
-  wallRect(A, 18, 18, 42, 42, 'กำแพงเมือง' + C.n);
-  for (const d of ['N', 'S', 'W', 'E']) { const [x, y] = CITY_IN[d]; carve(A, x, y, 'cement'); }
-  carveRect(A, 30, 0, 30, 17, 'cement', 'ถนนสายหลัก'); carveRect(A, 30, 43, 30, 60, 'cement', 'ถนนสายหลัก'); carveRect(A, 0, 30, 17, 30, 'cement', 'ถนนสายหลัก'); carveRect(A, 43, 30, 60, 30, 'cement', 'ถนนสายหลัก');
-  carveRect(A, 17, 17, 43, 17, 'dirt', 'ทางรอบกำแพง'); carveRect(A, 17, 43, 43, 43, 'dirt', 'ทางรอบกำแพง'); carveRect(A, 17, 17, 17, 43, 'dirt', 'ทางรอบกำแพง'); carveRect(A, 43, 17, 43, 43, 'dirt', 'ทางรอบกำแพง');
+  const C = CITIES[c], N = BN, base = C.terrain[1] === 'sand' ? 'dirt' : C.terrain[1] === 'snow' ? 'gravel' : 'grass';
+  const A = blankArea({ kind: 'sub', c, n: 'ชานเมือง' + C.n, w: N, h: N, cx: BM, cy: BM, terrain: base, amb: c === 1 ? 'village' : c === 4 ? 'harbor' : C.amb[1], wdef: 'ต้นไม้และพุ่มไม้', edge: 'ป่าทึบสุดเขตชานเมือง' });
+  zone(A, 'ชานเมืองทิศเหนือ', 0, 0, N - 1, 58); zone(A, 'ชานเมืองทิศใต้', 0, 142, N - 1, N - 1); zone(A, 'ชานเมืองทิศตะวันตก', 0, 59, 58, 141); zone(A, 'ชานเมืองทิศตะวันออก', 142, 59, N - 1, 141);
+  // ต้นไม้กระจาย ป่าละเมาะทางเหนือหนากว่า
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { if (cheb(x - 100, y - 100) <= 44) continue; const p = y < 55 && x > 60 && x < 140 ? 0.2 : 0.07; if (Math.random() < p) wallAt(A, x, y, y < 55 && x > 60 && x < 140 ? 'ป่าละเมาะ' : 'ต้นไม้และพุ่มไม้'); }
+  zone(A, 'ป่าละเมาะ', 60, 0, 140, 54);
+  // แม่น้ำฝั่งตะวันตก มีสะพาน 3 แห่ง
+  const rx = y => 28 + Math.round(4 * Math.sin(y / 17));
+  const bridges = [40, 100, 165];
+  for (let y = 0; y < N; y++) for (const o of [0, 1]) { const x = rx(y) + o; if (bridges.some(b => Math.abs(b - y) <= 0)) { carve(A, x, y, 'wood', 'สะพานข้ามแม่น้ำ'); } else wallAt(A, x, y, 'แม่น้ำ'); }
+  for (let y = 0; y < N; y++) for (const o of [-1, 2]) { const x = rx(y) + o; if (!A.walls.has(MK(x, y))) A.zcell.set(MK(x, y), 'ริมแม่น้ำ'); }
+  zone(A, 'สะพานข้ามแม่น้ำ', -1, -1, -1, -1); zone(A, 'ริมแม่น้ำ', -1, -1, -1, -1, { amb: 'stream' });
+  bridges.forEach(y => { carveRect(A, 0, y, rx(y) - 1, y, 'dirt'); carveRect(A, rx(y) + 2, y, 58, y, 'dirt'); A.pois.push(poi('flavor', rx(y), y, 'สะพานไม้ข้ามแม่น้ำ', 'water', { say: 'น้ำไหลแรงใต้สะพาน ฝั่งตะวันตกคือทุ่งหญ้าเลี้ยงแกะ' })); });
+  // กำแพงเมืองตรงกลาง ทางรอบกำแพง ถนนสายหลัก
+  wallRect(A, 60, 60, 140, 140, 'กำแพงเมือง' + C.n);
+  carveRect(A, 59, 59, 141, 59, 'dirt', 'ทางรอบกำแพง'); carveRect(A, 59, 141, 141, 141, 'dirt', 'ทางรอบกำแพง'); carveRect(A, 59, 59, 59, 141, 'dirt', 'ทางรอบกำแพง'); carveRect(A, 141, 59, 141, 141, 'dirt', 'ทางรอบกำแพง');
+  carveRect(A, 100, 0, 100, 58, 'cement', 'ถนนสายหลัก'); carveRect(A, 100, 142, 100, N - 1, 'cement', 'ถนนสายหลัก'); carveRect(A, 0, 100, 58, 100, 'cement', 'ถนนสายหลัก'); carveRect(A, 142, 100, N - 1, 100, 'cement', 'ถนนสายหลัก');
+  for (const y of [100]) { carve(A, rx(y), y, 'wood', 'สะพานข้ามแม่น้ำ'); carve(A, rx(y) + 1, y, 'wood', 'สะพานข้ามแม่น้ำ'); }
   zone(A, 'ถนนสายหลัก', -1, -1, -1, -1); zone(A, 'ทางรอบกำแพง', -1, -1, -1, -1);
-  // ไร่นาและฟาร์ม (ตะวันตกเฉียงเหนือ)
-  for (let y = 3; y <= 13; y += 2) carveRect(A, 3, y, 14, y, 'mud', 'ไร่นา');
-  wallRect(A, 2, 2, 15, 2, 'รั้วไม้ไร่นา'); wallRect(A, 2, 14, 15, 14, 'รั้วไม้ไร่นา'); carve(A, 15, 8, 'dirt'); zone(A, 'ไร่นา', 0, 0, 16, 16, { amb: 'village' });
-  A.pois.push(poi('flavor', 9, 8, 'ฟาร์มชานเมือง', 'goat', { say: 'ชาวนากำลังไถนา วัวร้องมอ ไก่จิกข้าวอยู่ข้างโรงนา' }));
+  // ทางชนบทวงนอก
+  carveRect(A, 20, 20, 180, 20, 'dirt'); carveRect(A, 20, 180, 180, 180, 'dirt'); carveRect(A, 180, 20, 180, 180, 'dirt'); carveRect(A, 45, 20, 45, 180, 'dirt');
+  for (const y of [20, 180]) { carve(A, rx(y), y, 'wood', 'สะพานข้ามแม่น้ำ'); carve(A, rx(y) + 1, y, 'wood', 'สะพานข้ามแม่น้ำ'); }
+  // ไร่นา (ตะวันตกเฉียงเหนือ)
+  for (let y = 26; y <= 52; y += 2) carveRect(A, 50, y, 92, y, 'mud', 'ไร่นา'); wallRect(A, 49, 25, 93, 25, 'รั้วไม้ไร่นา'); wallRect(A, 49, 53, 93, 53, 'รั้วไม้ไร่นา'); carve(A, 70, 25, 'dirt'); carve(A, 70, 53, 'dirt');
+  zone(A, 'ไร่นา', 48, 24, 94, 54, { amb: 'village' });
+  A.pois.push(poi('flavor', 70, 40, 'ฟาร์มชานเมือง', 'goat', { say: 'ชาวนากำลังไถนา วัวร้องมอ ไก่จิกข้าวอยู่ข้างโรงนา' }));
+  // ทุ่งเลี้ยงแกะ (ตะวันตก ข้ามแม่น้ำ)
+  carveRect(A, 4, 70, 20, 130, 'grass', 'ทุ่งเลี้ยงแกะ'); zone(A, 'ทุ่งเลี้ยงแกะ', -1, -1, -1, -1, { amb: 'village' }); A.pois.push(poi('flavor', 12, 100, 'ทุ่งเลี้ยงแกะ', 'goat', { say: 'แกะร้องแบ๊ะ คนเลี้ยงแกะเป่าขลุ่ยอยู่ใต้ต้นไม้' }));
   // สุสานริมถนน (ตามถนนสายใต้)
-  for (let y = 46; y <= 58; y += 2) { wallAt(A, 28, y, 'หลุมศพหินริมถนน'); wallAt(A, 32, y, 'หลุมศพหินริมถนน'); }
-  zone(A, 'สุสานริมถนน', 26, 44, 34, 60, { amb: 'void' }); A.pois.push(poi('flavor', 31, 52, 'ป้ายหลุมศพโรมัน', null, { say: 'จารึกบนหินเขียนว่า ผู้เดินทางเอ๋ย หยุดสักครู่ แล้วระลึกถึงข้า' }));
-  // ท่อส่งน้ำ (จากมุมตะวันออกเฉียงเหนือเข้าเมือง)
-  for (let i = 0; i <= 15; i++) wallAt(A, 44 + i, 15 - i, 'ซุ้มท่อส่งน้ำ'); zone(A, 'แนวท่อส่งน้ำ', 44, 0, 60, 16);
-  [[50, 9], [55, 4]].forEach(([x, y]) => { carve(A, x, y + 1, base); A.pois.push(poi('flavor', x, y + 1, 'ใต้ซุ้มท่อส่งน้ำ', 'water', { say: 'น้ำไหลซ่าอยู่ในรางหินเหนือหัว เดินตามเสียงน้ำจะไปถึงกำแพงเมือง' })); });
-  // โรงสี เตาเผาอิฐ หมู่บ้านเล็ก
-  wallRect(A, 46, 46, 56, 56, 'บ้านในหมู่บ้าน'); carveRect(A, 47, 47, 55, 55, 'dirt', 'หมู่บ้านเล็ก'); carveRect(A, 46, 51, 46, 51, 'dirt'); carveRect(A, 51, 46, 51, 46, 'dirt');
-  for (const [x, y] of [[49, 49], [53, 49], [49, 53], [53, 53]]) wallAt(A, x, y, 'บ้านในหมู่บ้าน'); zone(A, 'หมู่บ้านเล็ก', -1, -1, -1, -1);
-  A.pois.push(poi('rest', 51, 51, 'กองไฟกลางหมู่บ้าน จุดพัก', 'lighthouse'), poi('citizen', 48, 51, 'ชาวบ้านชื่อซิลวานุส', 'npc', { walker: 0 }));
-  A.pois.push(poi('flavor', 8, 50, 'เตาเผาอิฐ', 'lighthouse', { say: 'ไฟในเตาร้อนระอุ ช่างกำลังเรียงอิฐดินเหนียวเข้าเตา' }), poi('flavor', 52, 38, 'โรงสีข้าว', 'press', { say: 'หินโม่หมุนบดข้าวสาลี ลาเดินวนรอบเสาไม้' }));
-  // ต้นไม้กระจาย
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const k = MK(x, y); if (A.walls.has(k) || A.surf.has(k) || cheb(x - 30, y - 30) <= 13) continue; if (Math.random() < 0.07) wallAt(A, x, y, 'ต้นไม้และพุ่มไม้'); }
-  // ทางออกขอบชานเมือง
+  for (let y = 146; y <= 196; y += 2) { wallAt(A, 97, y, 'หลุมศพหินริมถนน'); wallAt(A, 103, y, 'หลุมศพหินริมถนน'); }
+  for (const [mx, my] of [[88, 160], [112, 172], [88, 186]]) { wallRect(A, mx - 2, my - 2, mx + 2, my + 2, 'สุสานหินของตระกูลขุนนาง'); carve(A, mx, my + 2 * Math.sign(100 - mx) * 0, 'dirt'); }
+  zone(A, 'สุสานริมถนน', 84, 143, 116, N - 1, { amb: 'void' }); A.pois.push(poi('flavor', 101, 170, 'ป้ายหลุมศพโรมัน', null, { say: 'จารึกบนหินเขียนว่า ผู้เดินทางเอ๋ย หยุดสักครู่ แล้วระลึกถึงข้า' }));
+  // ท่อส่งน้ำ (จากมุมตะวันออกเฉียงเหนือเข้าเมือง) มีซุ้มให้ลอดทุก 8 ช่อง
+  for (let i = 0; i <= 58; i++) { const x = N - 1 - i, y = i; if (i % 8 === 4) { carve(A, x, y, base); carve(A, x - 1, y, base); A.pois.push(poi('flavor', x, y, 'ใต้ซุ้มท่อส่งน้ำ', 'water', { say: 'น้ำไหลซ่าอยู่ในรางหินเหนือหัว เดินตามเสียงน้ำจะไปถึงกำแพงเมือง' })); } else { wallAt(A, x, y, 'ซุ้มท่อส่งน้ำ'); wallAt(A, x - 1, y, 'ซุ้มท่อส่งน้ำ'); } }
+  zone(A, 'แนวท่อส่งน้ำ', 140, 0, N - 1, 60);
+  // สวนมะกอก (ตะวันออก)
+  for (let y = 66; y <= 94; y += 3) for (let x = 150; x <= 194; x += 3) wallAt(A, x, y, 'ต้นมะกอก'); zone(A, 'สวนมะกอก', 146, 62, N - 1, 96);
+  A.pois.push(poi('flavor', 170, 110, 'โรงสีข้าว', 'press', { say: 'หินโม่หมุนบดข้าวสาลี ลาเดินวนรอบเสาไม้' }), poi('flavor', 172, 81, 'สวนมะกอก', null, { say: 'ต้นมะกอกเรียงเป็นแถว ชาวสวนเคาะกิ่งให้ลูกมะกอกร่วง' }));
+  // หมู่บ้าน (ตะวันออกเฉียงใต้) จุดพัก
+  wallRect(A, 150, 150, 190, 190, 'บ้านในหมู่บ้าน'); carveRect(A, 152, 152, 188, 188, 'dirt', 'หมู่บ้าน'); carveRect(A, 170, 150, 170, 150, 'dirt'); carveRect(A, 150, 170, 150, 170, 'dirt'); carveRect(A, 170, 190, 170, 190, 'dirt'); carveRect(A, 190, 170, 190, 170, 'dirt');
+  for (let y = 156; y <= 184; y += 7) for (let x = 156; x <= 184; x += 7) if (!(x === 170 || y === 170) && Math.abs(x - 170) + Math.abs(y - 170) > 6) wallRect(A, x - 1, y - 1, x + 1, y + 1, 'บ้านในหมู่บ้าน');
+  zone(A, 'หมู่บ้าน', -1, -1, -1, -1, { amb: 'village' });
+  A.pois.push(poi('rest', 170, 170, 'กองไฟกลางหมู่บ้าน จุดพัก', 'lighthouse'), poi('citizen', 166, 172, 'ชาวบ้านชื่อซิลวานุส', 'npc', { walker: 0 }), poi('citizen', 174, 166, 'ชาวบ้านชื่อรูฟา', 'npc', { walker: 0 }), poi('flavor', 172, 176, 'บ่อน้ำหมู่บ้าน', 'water', { say: 'น้ำในบ่อเย็นใส ชาวบ้านตักไปรดผัก' }));
+  // เตาเผาอิฐและหมู่บ้านช่างปั้น (ตะวันตกเฉียงใต้)
+  carveRect(A, 50, 150, 80, 175, 'dirt', 'หมู่บ้านช่างปั้น'); zone(A, 'หมู่บ้านช่างปั้น', -1, -1, -1, -1);
+  for (const [hx, hy] of [[56, 156], [66, 156], [74, 166], [56, 168]]) wallRect(A, hx - 1, hy - 1, hx + 1, hy + 1, 'บ้านช่างปั้น');
+  A.pois.push(poi('flavor', 64, 164, 'เตาเผาอิฐ', 'lighthouse', { say: 'ไฟในเตาร้อนระอุ ช่างกำลังเรียงอิฐดินเหนียวเข้าเตา' }), poi('citizen', 70, 170, 'ช่างปั้นชื่อฟิกุลุส', 'npc', { walker: 0 }));
+  // ทางออกขอบชานเมือง และประตูเข้าเมือง
   const G4 = TOWN_GATES[c] || TOWN_GATES[3];
   for (const [type, d] of Object.entries(G4)) {
     const [x, y] = SUB_XY[d]; carve(A, x, y, 'cement');
@@ -3124,12 +3231,13 @@ function makeSuburb0(c) {
     else A.pois.push(poi(type, x, y, 'ทางไป' + (type === 'gateForest' ? C.forest.n : type === 'gateMine' ? C.mine.n : AREA3[c].n) + ' ทิศ' + GATE_TH[d], type));
     const [ix, iy] = CITY_IN[d]; A.pois.push(poi('cityIn', ix, iy, 'ประตูเมืองทิศ' + GATE_TH[d] + ' เข้า' + C.n, 'exit', { to: type }));
   }
-  zone(A, 'ชานเมืองทิศเหนือ', 0, 0, 60, 16); zone(A, 'ชานเมืองทิศใต้', 0, 44, 60, 60); zone(A, 'ชานเมืองทิศตะวันตก', 0, 17, 16, 43); zone(A, 'ชานเมืองทิศตะวันออก', 44, 17, 60, 43);
-  // จัดลำดับเขต: เขตเฉพาะอยู่ท้าย (ทับเขตกว้าง)
-  const specific = A.zones.filter(z => ['ไร่นา', 'สุสานริมถนน', 'แนวท่อส่งน้ำ'].includes(z.n)); A.zones = A.zones.filter(z => !specific.includes(z)).concat(specific);
-  closeUnreachable(A, { x: 30, y: 17 });
-  A.pois.forEach(p => fixPoi(A, p)); ensureReach(A, { x: 30, y: 17 }, A.pois, 'dirt');
-  A.landmarks = A.pois.filter(p => p.type === 'rest' || p.type === 'cityIn').slice(0, 2);
+  const specific = A.zones.filter(z => ['ไร่นา', 'สุสานริมถนน', 'แนวท่อส่งน้ำ', 'ป่าละเมาะ', 'สวนมะกอก'].includes(z.n)); A.zones = A.zones.filter(z => !specific.includes(z)).concat(specific);
+  const st = { x: CITY_IN.N[0], y: CITY_IN.N[1] };
+  finish(A, st);
+  A.pois.forEach(p => fixPoi(A, p)); A.reach = ensureReach(A, st, A.pois, 'dirt');
+  for (const v of [20, 45, 180]) { addSign(A, 100, v); addSign(A, v, 100); }
+  addSign(A, 100, 59); addSign(A, 100, 141); addSign(A, 59, 100); addSign(A, 141, 100);
+  A.landmarks = A.pois.filter(p => p.type === 'rest' || p.type === 'cityIn' || p.type === 'subVia' || p.type.startsWith('gate'));
   return A;
 }
 function goSuburb(c, at) {
@@ -3139,7 +3247,7 @@ function goSuburb(c, at) {
   Game.reset(AreaScene(A)); saveGame(true);
 }
 
-// ===================== ป่า 61 x 61 =====================
+// ===================== ป่า 200 x 200 =====================
 const FOREST_STYLE = {
   1: { floor: 'grass', trail: 'dirt', bank: 'mud', stream: 'ลำธาร', tree: 'ต้นไม้หนาทึบ' },
   2: { floor: 'leaves', trail: 'gravel', bank: 'rock', stream: 'ลำธารบนเขา', tree: 'ป่าสนหนาทึบ', cliff: 1 },
@@ -3150,293 +3258,373 @@ const FOREST_STYLE = {
   7: { floor: 'grass', trail: 'debris', bank: 'mud', stream: 'คูน้ำเก่า', tree: 'ป่ารกบนซากเมือง' },
 };
 function makeForest(c) {
-  const C = CITIES[c], FS = FOREST_STYLE[c] || FOREST_STYLE[1], N = 61;
-  const A = blankArea({ kind: 'forest', c, n: C.forest.n, w: N, h: N, cx: 30, cy: 30, terrain: FS.floor, amb: C.amb[1], wdef: FS.tree, edge: 'ป่าทึบสุดเขต' });
-  const start = { x: 30, y: 60, f: 0 };
-  const ph = Math.random() * 6, ph2 = Math.random() * 6;
-  const sy1 = x => 40 + Math.round(3 * Math.sin(x / 6 + ph)), sy2 = x => 18 + Math.round(3 * Math.sin(x / 7 + ph2));
-  const lake = { x: U.ri(22, 38), y: 29, r: 4 };
-  const inLake = (x, y) => Math.hypot(x - lake.x, (y - lake.y) * 1.2) <= lake.r;
-  for (let x = 0; x < N; x++) { wallAt(A, x, sy1(x), FS.stream); wallAt(A, x, sy2(x), FS.stream); }
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (inLake(x, y)) wallAt(A, x, y, 'ทะเลสาบกลางป่า');
+  const C = CITIES[c], FS = FOREST_STYLE[c] || FOREST_STYLE[1], N = BN;
+  const A = blankArea({ kind: 'forest', c, n: C.forest.n, w: N, h: N, cx: BM, cy: BM, terrain: FS.floor, amb: C.amb[1], wdef: FS.tree, edge: 'ป่าทึบสุดเขต' });
+  const start = { x: BM, y: N - 1, f: 0 };
+  // ลำธาร 3 สาย (ใต้ กลาง เหนือ) และทะเลสาบ 2 แห่ง
+  const SY = [150, 100, 50], ph = SY.map(() => Math.random() * 6);
+  const sy = (i, x) => SY[i] + Math.round(4 * Math.sin(x / 9 + ph[i]) + 2 * Math.sin(x / 23 + ph[i] * 2));
+  const lakes = [{ x: U.ri(30, 75), y: U.ri(118, 132), r: U.ri(7, 9) }, { x: U.ri(125, 170), y: U.ri(68, 82), r: U.ri(7, 9) }];
+  const inLake = (x, y) => lakes.some(l => Math.hypot(x - l.x, (y - l.y) * 1.2) <= l.r);
+  const lakeD = (x, y) => Math.min(...lakes.map(l => Math.hypot(x - l.x, (y - l.y) * 1.2) - l.r));
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const k = MK(x, y); if (A.walls.has(k) || cheb(x - start.x, y - start.y) <= 1) continue;
-    const ds = Math.min(Math.abs(y - sy1(x)), Math.abs(y - sy2(x))), dl = Math.hypot(x - lake.x, (y - lake.y) * 1.2) - lake.r;
-    const p = y >= 47 ? 0.12 : dl <= 2.5 ? 0.06 : ds <= 2 ? 0.14 : y <= 15 ? 0.3 : 0.22;
+    const k = MK(x, y); if (cheb(x - start.x, y - start.y) <= 1) continue;
+    const ds = Math.min(...[0, 1, 2].map(i => Math.abs(y - sy(i, x)))), dl = lakeD(x, y);
+    const p = y >= 152 ? 0.11 : dl <= 2.5 ? 0.05 : ds <= 2 ? 0.12 : y < 50 ? 0.27 : 0.2;
     if (Math.random() < p) wallAt(A, x, y, FS.tree); else if (ds <= 2 || dl <= 2.5) A.surf.set(k, FS.bank);
   }
-  if (FS.cliff) for (let i = 0; i < 3; i++) { const cx = U.ri(5, 55), cy = U.ri(22, 36); for (let x = cx - 6; x <= cx + 6; x++) wallAt(A, x, cy, 'หน้าผาหิน'); carve(A, cx + U.ri(-5, 5), cy, 'rock', 'ทางลาดชัน'); }
-  carveRect(A, 24, 2, 36, 9, 'grass');
-  // ทางเดินและสะพาน
-  const hband = (x0, x1, y0, lo, hi) => { let y = y0; for (let x = x0; x !== x1; x += Math.sign(x1 - x0)) { carve(A, x, y, FS.trail); if (Math.random() < 0.2) { const ny = U.clamp(y + U.pick([-1, 1]), lo, hi); carve(A, x, ny, FS.trail); y = ny; } } carve(A, x1, y, FS.trail); return y; };
-  const vline = (x, y0, y1) => { for (let y = y0; y !== y1; y += Math.sign(y1 - y0)) if (!inLake(x, y)) carve(A, x, y, FS.trail); carve(A, x, y1, FS.trail); };
-  const b1 = [U.ri(8, 16), U.ri(44, 52)], b2 = [U.ri(8, 16), U.ri(44, 52)];
-  b1.forEach((x, i) => carve(A, x, sy1(x), i ? 'rock' : 'wood')); b2.forEach((x, i) => carve(A, x, sy2(x), i ? 'rock' : 'wood'));
-  vline(30, 60, 55); let yy = hband(30, b1[0], 55, 52, 57); vline(b1[0], yy, sy1(b1[0]) + 1); yy = hband(30, b1[1], 55, 52, 57); vline(b1[1], yy, sy1(b1[1]) + 1);
-  for (const bx of b1) { vline(bx, sy1(bx) - 1, 30); }
-  hband(b1[0], b1[1], 30, 28, 32);
-  for (const bx of b2) { vline(bx, 30, sy2(bx) + 1); vline(bx, sy2(bx) - 1, 6); }
-  hband(b2[0], 30, 6, 4, 8); hband(b2[1], 30, 6, 4, 8);
-  for (let x = 0; x < N; x++) { if (!b1.includes(x)) wallAt(A, x, sy1(x), FS.stream); if (!b2.includes(x)) wallAt(A, x, sy2(x), FS.stream); }
+  if (FS.cliff) for (let i = 0; i < 10; i++) { const cx = U.ri(15, 185), cy = U.pick([U.ri(60, 90), U.ri(110, 140), U.ri(15, 40)]); for (let x = cx - 9; x <= cx + 9; x++) wallAt(A, x, cy, 'หน้าผาหิน'); carve(A, cx + U.ri(-7, 7), cy, 'rock', 'ทางลาดชัน'); }
+  zone(A, 'ทางลาดชัน', -1, -1, -1, -1);
+  carveRect(A, 85, 12, 115, 30, 'grass');
+  // สะพาน: ลำธารใต้และเหนือมี 3 แห่ง ลำธารกลางมี 2 แห่ง
+  const B = [[U.ri(25, 55), U.ri(90, 110), U.ri(145, 175)], [U.ri(45, 75), U.ri(125, 155)], [U.ri(25, 55), U.ri(90, 110), U.ri(145, 175)]];
+  const H = [[100, 178], [100, 125], [100, 75], [100, 22]];
+  const T = FS.trail, link = (a, b) => carveWinding(A, a[0], a[1], b[0], b[1], T, null, 0.3);
+  link([start.x, start.y], H[0]);
+  for (let i = 0; i < 3; i++) for (const bx of B[i]) {
+    const y0 = sy(i, bx); carveRect(A, bx, y0 - 3, bx, y0 + 3, T);
+    link(H[i], [bx, y0 + 3]); link([bx, y0 - 3], H[i + 1]);
+  }
+  link(H[3], [30, 18]); link(H[3], [170, 18]); link(H[1], [15, 125]); link(H[1], [185, 125]); link(H[2], [20, 75]); link(H[2], [180, 75]); link(H[0], [25, 180]); link(H[0], [175, 180]);
+  // คืนลำธารและทะเลสาบ (ยกเว้นสะพาน)
+  for (let i = 0; i < 3; i++) for (let x = 0; x < N; x++) { const y = sy(i, x); if (B[i].includes(x)) { carve(A, x, y, i === 1 ? 'rock' : 'wood'); continue; } wallAt(A, x, y, FS.stream); }
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (inLake(x, y)) wallAt(A, x, y, 'ทะเลสาบกลางป่า');
-  [...b1.map(x => [x, sy1(x)]), ...b2.map(x => [x, sy2(x)])].forEach(([x, y], i) => A.pois.push(poi('flavor', x, y, (i % 2 ? 'หินก้าวข้าม' : 'สะพานไม้ข้าม') + FS.stream, 'water', { say: 'เสียงน้ำไหลใต้เท้า ฝั่งเหนือลึกเข้าไปในป่า ฝั่งใต้คือทางกลับ' })));
-  zone(A, 'ชายป่า', 0, 47, 60, 60); zone(A, 'ป่ากลาง', 0, 16, 60, 46); zone(A, 'ป่าลึก', 0, 0, 60, 15); zone(A, 'ลานโล่งกลางป่า', 24, 2, 36, 9);
-  zone(A, 'ริม' + FS.stream, -1, -1, -1, -1); zone(A, 'ริมทะเลสาบ', lake.x - lake.r - 3, lake.y - lake.r - 3, lake.x + lake.r + 3, lake.y + lake.r + 3);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (!A.walls.has(MK(x, y)) && Math.min(Math.abs(y - sy1(x)), Math.abs(y - sy2(x))) <= 2) A.zcell.set(MK(x, y), 'ริม' + FS.stream);
-  const dist = closeUnreachable(A, start);
-  const place = zplacer(A, start, dist);
+  B.forEach((row, i) => row.forEach((x, j) => A.pois.push(poi('flavor', x, sy(i, x), (i === 1 ? 'หินก้าวข้าม' : 'สะพานไม้ข้าม') + FS.stream + (i === 0 ? 'สายใต้' : i === 1 ? 'สายกลาง' : 'สายเหนือ'), 'water', { say: 'เสียงน้ำไหลใต้เท้า ทางเหนือลึกเข้าไปในป่า ทางใต้คือทางกลับ' }))));
+  zone(A, 'ชายป่า', 0, 152, N - 1, N - 1); zone(A, 'ป่ากลาง', 0, 52, N - 1, 151); zone(A, 'ป่าลึก', 0, 0, N - 1, 51); zone(A, 'ลานโล่งกลางป่า', 85, 12, 115, 30);
+  zone(A, 'ริม' + FS.stream, -1, -1, -1, -1); lakes.forEach(l => zone(A, 'ริมทะเลสาบ', l.x - l.r - 3, l.y - l.r - 3, l.x + l.r + 3, l.y + l.r + 3));
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (!A.walls.has(MK(x, y)) && Math.min(...[0, 1, 2].map(i => Math.abs(y - sy(i, x)))) <= 2) A.zcell.set(MK(x, y), 'ริม' + FS.stream);
+  const dist = finish(A, start), place = zplacer(A, start, dist);
   A.pois.push(poi('exit', start.x, start.y, 'ทางกลับชานเมือง', 'exit'));
   const spot = (type, n, snd, minD, zf, o) => { const p = place(minD, null, zf); if (p) A.pois.push(poi(type, p.x, p.y, n, snd, o || {})); return p; };
-  spot('rest', 'ค่ายพรานป่า จุดพัก', 'lighthouse', 10, 'ป่ากลาง');
-  spot('shrine', 'ซากศาลเจ้าแห่งป่า', 'temple', 14, ['ป่ากลาง', 'ป่าลึก']);
-  spot('bigtree', 'ต้นไม้ยักษ์อายุพันปี', 'tree', 18, ['ป่าลึก', 'ป่ากลาง']);
-  spot('cave', 'ปากถ้ำในป่า', 'wind', 22, 'ป่าลึก');
-  const lk = place(4, null, 'ริมทะเลสาบ'); if (lk) A.pois.push(poi('flavor', lk.x, lk.y, 'ริมทะเลสาบ', 'water', { say: 'ผิวน้ำทะเลสาบนิ่งสนิท ได้ยินเสียงกบและนกน้ำ' }));
-  for (let i = 0; i < 16; i++) spot('herb', 'สมุนไพร', 'herb', 2, ['ชายป่า', 'ริม' + FS.stream, 'ริมทะเลสาบ']);
-  for (let i = 0; i < 10; i++) spot('tree', 'ต้นไม้ที่ตัดได้', 'tree', 3);
-  for (let i = 0; i < 2; i++) if (Math.random() < 0.7) spot('chest', 'หีบสมบัติ', 'chest', 12, ['ป่าลึก', 'ป่ากลาง']);
-  for (let i = 0; i < 2; i++) if (Math.random() < 0.5) spot('nest', 'รังศัตรู', 'nest', 14, 'ป่าลึก');
+  spot('rest', 'ค่ายพรานชายป่า จุดพัก', 'lighthouse', 12, 'ชายป่า'); spot('rest', 'ค่ายพรานป่ากลาง จุดพัก', 'lighthouse', 40, 'ป่ากลาง'); spot('rest', 'ค่ายพรานป่าลึก จุดพัก', 'lighthouse', 80, 'ป่าลึก');
+  spot('shrine', 'ซากศาลเจ้าแห่งป่า', 'temple', 50, ['ป่ากลาง', 'ป่าลึก']);
+  spot('bigtree', 'ต้นไม้ยักษ์อายุพันปี', 'tree', 60, ['ป่าลึก', 'ป่ากลาง']);
+  spot('cave', 'ปากถ้ำในป่าฝั่งตะวันตก', 'wind', 60, (x, y, z) => x < 90 && z && z.n !== 'ชายป่า'); spot('cave', 'ปากถ้ำในป่าฝั่งตะวันออก', 'wind', 60, (x, y, z) => x > 110 && z && z.n !== 'ชายป่า');
+  for (let i = 0; i < 2; i++) { const lk = place(4, null, 'ริมทะเลสาบ'); if (lk) A.pois.push(poi('flavor', lk.x, lk.y, 'ริมทะเลสาบ', 'water', { say: 'ผิวน้ำทะเลสาบนิ่งสนิท ได้ยินเสียงกบและนกน้ำ' })); }
+  for (let i = 0; i < 60; i++) spot('herb', 'สมุนไพร', 'herb', 2, ['ชายป่า', 'ริม' + FS.stream, 'ริมทะเลสาบ', 'ป่ากลาง']);
+  for (let i = 0; i < 40; i++) spot('tree', 'ต้นไม้ที่ตัดได้', 'tree', 3);
+  for (let i = 0; i < 6; i++) spot('chest', 'หีบสมบัติ', 'chest', 30, ['ป่าลึก', 'ป่ากลาง']);
+  for (let i = 0; i < 4; i++) spot('nest', 'รังศัตรู', 'nest', 50, ['ป่าลึก', 'ป่ากลาง']);
   questFinds(A, c, 'forest');
-  A.queue.forEach(f => { const p = place(10); if (p) A.pois.push(poi('find', p.x, p.y, f.n, f.snd, { q: f.q, qi: f.qi, hidden: f.hidden })); });
+  A.queue.forEach(f => { const p = place(20); if (p) A.pois.push(poi('find', p.x, p.y, f.n, f.snd, { q: f.q, qi: f.qi, hidden: f.hidden })); });
   placeEcoin(A, place, c, 'f'); bountyEnemy(A, place, CITIES[c].lv[0] + 3);
-  if (C.secretIn === 'forest' && !G.p.souls.includes(c)) { const p = place(20, 'far'); if (p) A.pois.push(poi('secret', p.x, p.y, 'เสียงแปลก ๆ', 'secret', { hidden: 1 })); }
+  if (C.secretIn === 'forest' && !G.p.souls.includes(c)) { const p = place(60, 'far'); if (p) A.pois.push(poi('secret', p.x, p.y, 'เสียงแปลก ๆ', 'secret', { hidden: 1 })); }
   if (C.bossIn === 'forest' && qst('c' + c + 'm4') && qst('c' + c + 'm4').st === 'active') { const p = place(20, null, 'ลานโล่งกลางป่า'); if (p) A.pois.push(poi('lair', p.x, p.y, 'รังของ' + ENEMIES[C.boss].n, 'lair')); }
-  const n = 30 + (c > 3 ? 4 : 0) - (hasPower('forestfriend') ? 8 : 0), lv = () => areaLevel(c, U.rnd(0, 0.45));
-  spawnEnemies(A, C.forest.e, n, lv, m => place(Math.max(m, 7)));
-  if (isNight()) spawnEnemies(A, ['strix'], U.ri(3, 6), () => areaLevel(c, 0.5), place);
-  setSpawn(A, C.forest.e, lv, n + 6, 20);
-  A.landmarks = A.pois.filter(p => p.type === 'flavor' && p.snd === 'water').slice(0, 2).concat(A.pois.filter(p => p.type === 'rest'));
+  setPop(A, C.forest.e, () => areaLevel(c, U.rnd(0, 0.45)), { night: ['strix'] });
+  for (const h of H) addSign(A, h[0], h[1]);
+  A.landmarks = A.pois.filter(p => (p.type === 'flavor' && p.snd === 'water' && p.n.includes('ข้าม')) || p.type === 'rest');
   return { A, start };
+}
+// ===================== เครือข่ายห้องและทางเดิน (ถ้ำ สุสาน) =====================
+// ตารางหยาบห่างทีละ step ช่อง สร้างเขาวงกตแล้วเพิ่มทางวน และห้องตามจุดต่าง ๆ
+function genWeb(A, o) {
+  const S = o.step || 10, nx = Math.floor((A.w - 4) / S) + 1, ny = Math.floor((A.h - 4) / S) + 1;
+  const ox = Math.floor((A.w - 1 - (nx - 1) * S) / 2), oy = Math.floor((A.h - 1 - (ny - 1) * S) / 2) - 2;
+  fillAll(A, o.wall);
+  const cx = i => ox + i * S, cy = j => oy + j * S, id = (i, j) => j * nx + i;
+  const seen = new Uint8Array(nx * ny), links = new Set(), deg = new Uint8Array(nx * ny);
+  const si = Math.round((o.sx - ox) / S), sj = ny - 1;
+  const stack = [[si, sj]]; seen[id(si, sj)] = 1;
+  const addLink = (a, b) => { const k = a < b ? a + ':' + b : b + ':' + a; if (!links.has(k)) { links.add(k); deg[a]++; deg[b]++; } };
+  while (stack.length) {
+    const [i, j] = stack[stack.length - 1];
+    const nb = U.shuffle([[1, 0], [-1, 0], [0, 1], [0, -1]]).map(([dx, dy]) => [i + dx, j + dy]).filter(([a, b]) => a >= 0 && b >= 0 && a < nx && b < ny && !seen[id(a, b)]);
+    if (!nb.length) { stack.pop(); continue; }
+    const [a, b] = nb[0]; seen[id(a, b)] = 1; addLink(id(i, j), id(a, b)); stack.push([a, b]);
+  }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (deg[id(i, j)] === 1 && Math.random() < (o.loop ?? 0.5)) {
+    const nb = U.shuffle([[1, 0], [-1, 0], [0, 1], [0, -1]]).map(([dx, dy]) => [i + dx, j + dy]).filter(([a, b]) => a >= 0 && b >= 0 && a < nx && b < ny);
+    if (nb.length) addLink(id(i, j), id(nb[0][0], nb[0][1]));
+  }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (Math.random() < (o.extra ?? 0)) { const [a, b] = U.pick([[i + 1, j], [i, j + 1]]); if (a < nx && b < ny) addLink(id(i, j), id(a, b)); }
+  for (const k of links) {
+    const [a, b] = k.split(':').map(Number), x0 = cx(a % nx), y0 = cy(Math.floor(a / nx)), x1 = cx(b % nx), y1 = cy(Math.floor(b / nx));
+    if (o.cave) carveWinding(A, x0, y0, x1, y1, o.floor, o.path, 0.25); else carveL(A, x0, y0, x1, y1, o.floor, o.path);
+  }
+  const rooms = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (Math.random() < (o.room ?? 0.2) && !(i === si && j === sj)) {
+    const x = cx(i), y = cy(j), r = U.ri(2, o.rmax || 3);
+    if (o.cave) ellipseCells(x, y, r + 1, r, (ax, ay) => { if (ax > 0 && ay > 0 && ax < A.w - 1 && ay < A.h - 1) carve(A, ax, ay, o.roomFloor || o.floor, o.roomN); });
+    else carveRect(A, x - r, y - r, x + r, y + r, o.roomFloor || o.floor, o.roomN);
+    rooms.push([x, y]);
+  }
+  carveL(A, o.sx, A.h - 1, cx(si), cy(sj), o.floor, o.path, true);
+  return { rooms, cx, cy, nx, ny };
 }
 // ถ้ำในป่า (แผนที่ย่อย ซ้อนบนป่า)
 function makeForestCave(c) {
-  const A = blankArea({ kind: 'cave', c, n: 'ถ้ำในป่า' + CITIES[c].forest.n, w: 21, h: 21, terrain: 'rock', amb: 'drip', wdef: 'ผนังถ้ำ' });
-  const start = { x: 1, y: 19, f: 0 }; genMaze(A, 1, 19);
-  for (let i = 0; i < 3; i++) { const rx = 1 + 2 * U.ri(1, 8), ry = 1 + 2 * U.ri(1, 8); carveRect(A, rx - 1, ry - 1, rx + 1, ry + 1, 'gravel', 'โถงถ้ำ'); }
-  zone(A, 'โถงถ้ำ', -1, -1, -1, -1);
-  const dist = bfs(A, start.x, start.y), place = zplacer(A, start, dist);
+  const A = blankArea({ kind: 'cave', c, n: 'ถ้ำในป่า' + CITIES[c].forest.n, w: BN, h: BN, cx: BM, cy: BM, terrain: 'rock', amb: 'drip', wdef: 'ผนังถ้ำ' });
+  const start = { x: BM, y: BN - 1, f: 0 };
+  const W = genWeb(A, { step: 12, sx: BM, wall: 'ผนังถ้ำ', floor: 'rock', path: 'อุโมงค์ถ้ำ', room: 0.35, rmax: 4, roomN: 'โถงถ้ำ', roomFloor: 'gravel', cave: 1, loop: 1, extra: 0.2 });
+  zone(A, 'อุโมงค์ถ้ำ', -1, -1, -1, -1); zone(A, 'โถงถ้ำ', -1, -1, -1, -1);
+  // แอ่งน้ำใต้ดิน
+  for (const [x, y] of U.shuffle(W.rooms.slice()).slice(0, 3)) ellipseCells(x, y, 2, 1, (ax, ay) => { if (!A.walls.has(MK(ax, ay))) A.water.add(MK(ax, ay)); });
+  const dist = finish(A, start), place = zplacer(A, start, new Map([...dist].filter(([k]) => !A.water.has(k))));
   A.pois.push(poi('caveExit', start.x, start.y, 'ปากถ้ำ ทางออกสู่ป่า', 'exit'));
-  for (let i = 0; i < 2; i++) { const p = place(8, 'far'); if (p) A.pois.push(poi('chest', p.x, p.y, 'หีบสมบัติในถ้ำ', 'chest')); }
-  const lv = () => areaLevel(c, U.rnd(0.3, 0.6));
-  spawnEnemies(A, CITIES[c].forest.e.concat(['bat']), 8, lv, m => place(Math.max(m, 5)));
-  setSpawn(A, CITIES[c].forest.e.concat(['bat']), lv, 10, 25);
+  for (let i = 0; i < 6; i++) { const p = place(30, i < 2 ? 'far' : null, 'โถงถ้ำ'); if (p) A.pois.push(poi('chest', p.x, p.y, 'หีบสมบัติในถ้ำ', 'chest')); }
+  for (let i = 0; i < 3; i++) { const p = place(20, null, 'โถงถ้ำ'); if (p) A.pois.push(poi('flavor', p.x, p.y, 'หินงอกหินย้อย', 'water', { say: 'หยดน้ำตกจากหินย้อยลงแอ่ง เสียงก้องไปทั้งโถง' })); }
+  for (let i = 0; i < 12; i++) { const p = place(10, null, 'โถงถ้ำ'); if (p) A.pois.push(poi('herb', p.x, p.y, 'เห็ดเรืองแสง', 'herb')); }
+  setPop(A, CITIES[c].forest.e.concat(['bat', 'bat']), () => areaLevel(c, U.rnd(0.3, 0.6)));
+  A.landmarks = A.pois.filter(p => p.type === 'caveExit');
   return { A, start };
 }
 const SUBSTACK = [];
 function enterSub(made) { SUBSTACK.push({ area: G.area, pos: Object.assign({}, G.pos) }); G.area = made.A; G.pos = Object.assign({}, made.start); AudioSys.sample('door_open', { vol: 0.4 }); Game.push(AreaScene(made.A)); }
 function leaveSub() { const s = SUBSTACK.pop(); if (!s) return goSuburb(G.p.city, 'gateForest'); G.area = s.area; G.pos = s.pos; Game.pop(); }
 
-// ===================== เหมือง 47 x 47 ต่อชั้น (3 ชั้น) =====================
+// ===================== เหมือง 200 x 200 ต่อชั้น (3 ชั้น) =====================
 function makeMine(c, floor) {
-  const C = CITIES[c], W = 47, H = 47;
+  const C = CITIES[c], N = BN;
   const theme = floor === 1 ? 'work' : floor === 2 ? 'river' : 'deep';
-  const A = blankArea({ kind: 'mine', c, floor, n: C.mine.n + ' ชั้น ' + floor + (theme === 'work' ? ' อุโมงค์คนงาน' : theme === 'river' ? ' ถ้ำแม่น้ำใต้ดิน' : ' อุโมงค์ถล่มและห้องโถงลึก'), w: W, h: H, cx: 23, cy: 23, terrain: C.terrain[2], amb: C.amb[2], wdef: 'ผนังหิน' });
+  const A = blankArea({ kind: 'mine', c, floor, n: C.mine.n + ' ชั้น ' + floor + (theme === 'work' ? ' อุโมงค์คนงาน' : theme === 'river' ? ' ถ้ำแม่น้ำใต้ดิน' : ' อุโมงค์ถล่มและห้องโถงลึก'), w: N, h: N, cx: BM, cy: BM, terrain: C.terrain[2], amb: C.amb[2], wdef: 'ผนังหิน' });
   fillAll(A);
-  const start = { x: 2, y: 44, f: 0 };
-  carveRect(A, 1, 41, 5, 45, 'wood', 'ปากเหมือง'); zone(A, 'ปากเหมือง', 0, 40, 6, 46);
-  const rail = []; let x = 5, y = 43, horiz = true, guard = 0;
-  while ((x < 43 || y > 3) && guard++ < 60) {
-    const len = U.ri(4, 9);
-    for (let i = 0; i < len; i++) { if (horiz && x < 44) x++; else if (!horiz && y > 2) y--; carve(A, x, y, 'wood', 'อุโมงค์หลัก'); rail.push([x, y]); }
-    horiz = !horiz; if (x >= 43) horiz = false; if (y <= 3) horiz = true;
-  }
-  zone(A, 'อุโมงค์หลัก', -1, -1, -1, -1);
-  const nb = 16 + floor * 4;
+  const start = { x: BM, y: N - 1, f: 0 };
+  carveRect(A, 94, 190, 106, 199, 'wood', 'ปากเหมือง'); zone(A, 'ปากเหมือง', -1, -1, -1, -1);
+  // ปล่องหลักแนวเหนือใต้ และอุโมงค์ระดับทุก 20 ก้าว
+  carveRect(A, 100, 8, 100, 190, 'wood', 'อุโมงค์หลัก'); zone(A, 'อุโมงค์หลัก', -1, -1, -1, -1);
+  const levels = [];
+  for (let y = 170; y >= 10; y -= 20) { const l = U.ri(6, 45), r = U.ri(155, 194); carveRect(A, l, y, r, y, 'rock', 'อุโมงค์ระดับ'); levels.push([y, l, r]); }
+  zone(A, 'อุโมงค์ระดับ', -1, -1, -1, -1);
+  // ทางเชื่อมระหว่างระดับ (ทำให้มีทางวน)
+  for (let i = 0; i < levels.length - 1; i++) for (let k = 0; k < 3; k++) { const [y, l, r] = levels[i], [y2, l2, r2] = levels[i + 1]; const x = U.ri(Math.max(l, l2) + 2, Math.min(r, r2) - 2); if (Math.abs(x - 100) > 4) carveRect(A, x, y2, x, y, 'rock', 'อุโมงค์แยก'); }
+  // อุโมงค์แยกและห้องโถงขุดแร่
+  const nb = 60 + floor * 10, rockS = theme === 'river' ? 'gravel' : 'rock', branchN = theme === 'river' ? 'ถ้ำธรรมชาติ' : 'อุโมงค์แยก';
   for (let i = 0; i < nb; i++) {
-    let [bx, by] = U.pick(rail.slice(4)); const [dx, dy] = U.pick([[1, 0], [-1, 0], [0, 1], [0, -1]]); const len = U.ri(5, 12);
-    for (let s = 0; s < len; s++) { const nx = bx + dx, ny = by + dy; if (nx < 1 || ny < 1 || nx > W - 2 || ny > H - 2) break; bx = nx; by = ny; if (A.walls.has(MK(bx, by))) carve(A, bx, by, theme === 'river' ? 'gravel' : 'rock', theme === 'river' ? 'ถ้ำธรรมชาติ' : 'อุโมงค์แยก'); if (Math.random() < 0.15) { const t = U.pick([[1, 0], [-1, 0], [0, 1], [0, -1]]); if (t[0] !== -dx || t[1] !== -dy) { } } }
-    if (Math.random() < 0.45) { const r = theme === 'river' ? 2 : 1; for (let hy = by - r; hy <= by + r; hy++) for (let hx = bx - r; hx <= bx + r; hx++) if (hx >= 1 && hy >= 1 && hx <= W - 2 && hy <= H - 2 && A.walls.has(MK(hx, hy))) carve(A, hx, hy, 'gravel', 'ห้องโถงขุดแร่'); }
+    const [y, l, r] = U.pick(levels); let bx = U.ri(l, r), by = y; const dy = U.pick([-1, 1]), len = U.ri(4, 9);
+    for (let s = 0; s < len; s++) { const ny = by + dy; if (ny < 2 || ny > N - 12) break; by = ny; if (A.walls.has(MK(bx, by))) carve(A, bx, by, rockS, branchN); if (Math.random() < 0.25) { const nx = U.clamp(bx + U.pick([-1, 1]), 2, N - 3); bx = nx; if (A.walls.has(MK(bx, by))) carve(A, bx, by, rockS, branchN); } }
+    if (Math.random() < 0.45) { const r2 = theme === 'river' ? 3 : 2; for (let hy = by - r2; hy <= by + r2; hy++) for (let hx = bx - r2; hx <= bx + r2; hx++) if (hx >= 2 && hy >= 2 && hx <= N - 3 && hy <= N - 12 && A.walls.has(MK(hx, hy))) carve(A, hx, hy, 'gravel', 'ห้องโถงขุดแร่'); }
   }
   zone(A, 'อุโมงค์แยก', -1, -1, -1, -1); zone(A, 'ห้องโถงขุดแร่', -1, -1, -1, -1); zone(A, 'ถ้ำธรรมชาติ', -1, -1, -1, -1);
   if (theme === 'river') {
-    const ry = U.ri(18, 28); for (let rx = 1; rx < W - 1; rx++) { const k = MK(rx, ry); if (!A.walls.has(k)) { A.water.add(k); A.zcell.set(k, 'แม่น้ำใต้ดิน'); } }
+    const ry = x => 100 + Math.round(3 * Math.sin(x / 13));
+    for (let x = 2; x < N - 2; x++) for (const o of [0, 1]) { const y = ry(x) + o; carve(A, x, y, 'gravel', 'แม่น้ำใต้ดิน'); A.water.add(MK(x, y)); }
     zone(A, 'แม่น้ำใต้ดิน', -1, -1, -1, -1);
-    const crossings = rail.filter(([rx, yy]) => yy === ry); crossings.forEach(([rx]) => { A.water.delete(MK(rx, ry)); carve(A, rx, ry, 'wood', 'สะพานข้ามแม่น้ำใต้ดิน'); A.pois.push(poi('flavor', rx, ry, 'สะพานข้ามแม่น้ำใต้ดิน', 'water', { say: 'น้ำเย็นเฉียบไหลแรงอยู่ใต้สะพานไม้ อย่าลงไปลุยน้ำ' })); });
+    for (const bx of [100, U.ri(30, 60), U.ri(140, 170)]) { carveRect(A, bx, 90, bx, 110, 'wood'); for (const o of [0, 1]) { const y = ry(bx) + o; A.water.delete(MK(bx, y)); carve(A, bx, y, 'wood', 'สะพานข้ามแม่น้ำใต้ดิน'); } A.pois.push(poi('flavor', bx, ry(bx), 'สะพานข้ามแม่น้ำใต้ดิน', 'water', { say: 'น้ำเย็นเฉียบไหลแรงอยู่ใต้สะพานไม้ อย่าลงไปลุยน้ำ' })); }
     zone(A, 'สะพานข้ามแม่น้ำใต้ดิน', -1, -1, -1, -1);
   }
   if (theme === 'deep') {
-    const [fx, fy] = rail[rail.length - 1]; carveRect(A, U.clamp(fx - 4, 1, W - 2), U.clamp(fy - 1, 1, H - 2), U.clamp(fx + 1, 1, W - 2), U.clamp(fy + 5, 1, H - 2), 'gravel', 'ห้องโถงลึกสุด'); zone(A, 'ห้องโถงลึกสุด', -1, -1, -1, -1);
-    const dist0 = bfs(A, start.x, start.y);
-    let n = 0; for (const [rx, ry] of U.shuffle(rail.slice(8, -4))) { if (n >= 10) break; wallAt(A, rx, ry, 'หินถล่มขวางอุโมงค์'); const d2 = bfs(A, start.x, start.y); if (d2.has(MK(fx, fy))) n++; else carve(A, rx, ry, 'wood', 'อุโมงค์หลัก'); }
+    carveRect(A, 70, 2, 130, 9, 'gravel', 'ห้องโถงลึกสุด'); zone(A, 'ห้องโถงลึกสุด', -1, -1, -1, -1);
+    let n = 0; for (const [y, l, r] of U.shuffle(levels.slice())) { if (n >= 24) break; for (let k = 0; k < 3; k++) { const x = U.ri(l + 3, r - 3); if (Math.abs(x - 100) > 3) { wallAt(A, x, y, 'หินถล่มขวางอุโมงค์'); n++; } } }
   }
-  const dist = bfs(A, start.x, start.y), place = zplacer(A, start, new Map([...dist].filter(([k]) => !A.water.has(k))));
+  const dist = finish(A, start), dryD = new Map([...dist].filter(([k]) => !A.water.has(k))), place = zplacer(A, start, dryD);
   A.pois.push(poi('exit', start.x, start.y, floor > 1 ? 'บันไดกลับขึ้นชานเมือง' : 'รอกปากเหมือง ทางกลับชานเมือง', 'exit'));
-  const far = rail[rail.length - 1];
-  if (floor < 3) A.pois.push(poi('stairs', far[0], far[1], 'ปล่องบันไดลงชั้น ' + (floor + 1), 'stairs'));
-  else if (C.bossIn === 'mine' && qst('c' + c + 'm4') && qst('c' + c + 'm4').st === 'active') A.pois.push(poi('lair', far[0], far[1], 'ห้องโถงของ' + ENEMIES[C.boss].n, 'lair'));
+  const far = place(0, 'far') || { x: 100, y: 8 };
+  if (floor < 3) A.pois.push(poi('stairs', far.x, far.y, 'ปล่องบันไดลงชั้น ' + (floor + 1), 'stairs'));
+  else if (C.bossIn === 'mine' && qst('c' + c + 'm4') && qst('c' + c + 'm4').st === 'active') { const h = place(0, null, 'ห้องโถงลึกสุด') || far; A.pois.push(poi('lair', h.x, h.y, 'ห้องโถงของ' + ENEMIES[C.boss].n, 'lair')); }
   if (floor > 1) A.pois.push(poi('stairsUp', start.x, start.y, 'บันไดกลับขึ้น', null));
-  if (theme === 'work') { const p = place(6, null, 'อุโมงค์หลัก'); if (p) A.pois.push(poi('miner', p.x, p.y, 'คนงานเหมืองชื่อบรูตุส', 'npc')); const r = place(12, null, ['ห้องโถงขุดแร่', 'อุโมงค์หลัก']); if (r) A.pois.push(poi('rest', r.x, r.y, 'กระท่อมพักคนงาน จุดพัก', 'lighthouse')); }
-  const hall = [...A.zcell.entries()].filter(([k, z]) => z === 'ห้องโถงขุดแร่' && dist.has(k)); if (hall.length) { const [hx, hy] = U.pick(hall)[0].split(',').map(Number); if (!A.pois.some(p => p.x === hx && p.y === hy)) A.pois.push(poi('flavor', hx, hy, 'ปล่องน้ำหยด', 'water', { say: 'น้ำหยดจากเพดานลงแอ่งหิน เสียงก้องไปทั้งห้องโถง' })); }
+  if (theme === 'work') { const p = place(10, null, 'อุโมงค์หลัก'); if (p) A.pois.push(poi('miner', p.x, p.y, 'คนงานเหมืองชื่อบรูตุส', 'npc')); }
+  { const r = place(70, null, ['ห้องโถงขุดแร่', 'อุโมงค์หลัก', 'อุโมงค์ระดับ']); if (r) A.pois.push(poi('rest', r.x, r.y, 'กระท่อมพักคนงาน จุดพัก', 'lighthouse')); }
+  for (let i = 0; i < 4; i++) { const p = place(20, null, 'ห้องโถงขุดแร่'); if (p) A.pois.push(poi('flavor', p.x, p.y, 'ปล่องน้ำหยด', 'water', { say: 'น้ำหยดจากเพดานลงแอ่งหิน เสียงก้องไปทั้งห้องโถง' })); }
+  // เส้นแร่
   const cand = [];
-  for (const k of A.walls) { const [wx, wy] = k.split(',').map(Number); if (wx <= 0 || wy <= 0 || wx >= W - 1 || wy >= H - 1) continue; const adj = [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([dx, dy]) => [wx + dx, wy + dy]).filter(([ax, ay]) => walkable(A, ax, ay)); if (!adj.length) continue; const zz = adj.map(([ax, ay]) => A.zcell.get(MK(ax, ay))); const w = zz.includes('ห้องโถงลึกสุด') ? 6 : zz.some(z => z && z !== 'อุโมงค์หลัก') ? 3 : 1; cand.push([k, w]); }
+  for (const k of A.walls) { const [wx, wy] = k.split(',').map(Number); if (wx <= 0 || wy <= 0 || wx >= N - 1 || wy >= N - 1) continue; const adj = [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([dx, dy]) => [wx + dx, wy + dy]).filter(([ax, ay]) => walkable(A, ax, ay)); if (!adj.length) continue; const zz = adj.map(([ax, ay]) => A.zcell.get(MK(ax, ay))); const w = zz.includes('ห้องโถงลึกสุด') ? 6 : zz.some(z => z && z !== 'อุโมงค์หลัก' && z !== 'อุโมงค์ระดับ') ? 3 : 1; cand.push([k, w]); }
   const pool = []; cand.forEach(([k, w]) => { for (let i = 0; i < w; i++) pool.push(k); });
-  const chosen = new Set(); while (chosen.size < Math.min(40 + floor * 8, cand.length)) chosen.add(U.pick(pool));
+  const chosen = new Set(); while (chosen.size < Math.min(250 + floor * 50, cand.length)) chosen.add(U.pick(pool));
   chosen.forEach(k => { const r = Math.random(), rare = 0.08 + S().s.LUK * 0.003 + (hasPower('goldhand') ? 0.1 : 0) + floor * 0.03; A.veins.set(k, { tier: r < rare ? 2 : r < rare + 0.3 ? 1 : 0, left: 2 }); });
-  for (let i = 0; i < 2; i++) if (Math.random() < 0.6) { const p = place(10, null, ['อุโมงค์แยก', 'ห้องโถงขุดแร่', 'ถ้ำธรรมชาติ']); if (p) A.pois.push(poi('chest', p.x, p.y, 'หีบสมบัติ', 'chest')); }
+  for (let i = 0; i < 6; i++) { const p = place(25, null, ['อุโมงค์แยก', 'ห้องโถงขุดแร่', 'ถ้ำธรรมชาติ']); if (p) A.pois.push(poi('chest', p.x, p.y, 'หีบสมบัติ', 'chest')); }
   questFinds(A, c, 'mine');
-  A.queue.forEach(f => { const p = place(8); if (p) A.pois.push(poi('find', p.x, p.y, f.n, f.snd, { q: f.q, qi: f.qi, hidden: f.hidden })); });
+  A.queue.forEach(f => { const p = place(20); if (p) A.pois.push(poi('find', p.x, p.y, f.n, f.snd, { q: f.q, qi: f.qi, hidden: f.hidden })); });
   if (floor === 2) placeEcoin(A, place, c, 'm'); if (floor === 1) bountyEnemy(A, place, CITIES[c].lv[0] + 5);
-  if (C.secretIn === 'mine' && floor >= 2 && !G.p.souls.includes(c)) { const p = place(14, 'far'); if (p) A.pois.push(poi('secret', p.x, p.y, 'เสียงแปลก ๆ', 'secret', { hidden: 1 })); }
-  const lv = () => areaLevel(c, 0.15 + 0.22 * floor + U.rnd(0, 0.1)), n = 14 + floor * 4;
-  spawnEnemies(A, C.mine.e, n, lv, m => place(Math.max(m, 6)));
-  setSpawn(A, C.mine.e, lv, n + 4, 22);
-  A.landmarks = A.pois.filter(p => p.type === 'exit');
+  if (C.secretIn === 'mine' && floor >= 2 && !G.p.souls.includes(c)) { const p = place(60, 'far'); if (p) A.pois.push(poi('secret', p.x, p.y, 'เสียงแปลก ๆ', 'secret', { hidden: 1 })); }
+  setPop(A, C.mine.e, () => areaLevel(c, 0.15 + 0.22 * floor + U.rnd(0, 0.1)));
+  for (const [y] of levels) addSign(A, 100, y);
+  A.landmarks = A.pois.filter(p => p.type === 'exit' || p.type === 'rest' || p.type === 'stairs');
   return { A, start };
 }
 
-// ===================== พื้นที่ที่ 3 (51 x 51) =====================
+// ===================== พื้นที่ที่ 3 (200 x 200) =====================
+function shipHull(A, x0, y0, x1, y1, tag) {
+  const mid = (x0 + x1) >> 1, H = y1 - y0, deckY = y0 + Math.round(H * 0.62), cabY = y0 + Math.round(H * 0.3);
+  for (let y = y0; y <= y1; y++) { const inset = Math.max(0, Math.round((y0 + 8 - y) * 1.2)); carveRect(A, x0 + inset, y, x1 - inset, y, 'wood', y >= deckY ? 'ดาดฟ้าเรือ' : y >= cabY ? 'ห้องลูกเรือ' : 'ห้องเก็บของจมน้ำ'); }
+  for (let x = x0; x <= x1; x++) { wallAt(A, x, deckY - 1, 'พื้นดาดฟ้าเรือ'); wallAt(A, x, cabY - 1, 'พื้นห้องลูกเรือ'); }
+  const lad = [mid - Math.round((x1 - x0) / 4), mid + Math.round((x1 - x0) / 4)];
+  for (const lx of lad) { carve(A, lx, deckY - 1, 'wood', 'บันไดในเรือ'); A.pois.push(poi('flavor', lx, deckY - 1, 'บันไดลงห้องลูกเรือ' + tag, null, { say: 'บันไดไม้ผุ ทางเหนือลงไปห้องลูกเรือ' })); }
+  carve(A, mid, cabY - 1, 'wood', 'บันไดในเรือ'); A.pois.push(poi('flavor', mid, cabY - 1, 'บันไดลงห้องเก็บของ' + tag, null, { say: 'บันไดลงไปห้องเก็บของที่น้ำท่วมครึ่งหนึ่ง' }));
+  for (let x = x0 + 6; x < x1 - 3; x += 7) for (let y = cabY; y < deckY - 1; y++) if (y !== ((cabY + deckY) >> 1)) wallAt(A, x, y, 'ผนังห้องลูกเรือ');
+  for (let y = y0 + 4; y < cabY - 2; y += 3) for (let x = x0 + 3; x < x1 - 3; x++) if (x % 6 && Math.random() < 0.8) wallAt(A, x, y, 'ลังสินค้าซ้อนสูง');
+  for (let y = y0; y < cabY - 1; y++) for (let x = x0; x <= x1; x++) { const k = MK(x, y); if (!A.walls.has(k) && Math.random() < 0.18) A.water.add(k); }
+  return { x: mid, y: y1 };
+}
 function makeArea3(c) {
-  const D = AREA3[c], sub = D.sub;
-  const A = blankArea({ kind: 'a3', sub, c, n: D.n, w: 51, h: 51, terrain: D.terrain, amb: D.amb });
-  let start = { x: 25, y: 50, f: 0 };
+  const D = AREA3[c], sub = D.sub, N = BN;
+  const A = blankArea({ kind: 'a3', sub, c, n: D.n, w: N, h: N, cx: BM, cy: BM, terrain: D.terrain, amb: D.amb });
+  let start = { x: BM, y: N - 1, f: 0 };
   const fl = (x, y, n, snd, say) => A.pois.push(poi('flavor', x, y, n, snd, { say }));
+  const Z = (...names) => names.forEach(n => zone(A, n, -1, -1, -1, -1));
   if (sub === 'vine') {
     A.terrain = 'grass'; A.wdef = 'แถวเถาองุ่น'; A.edge = 'รั้วหินรอบไร่';
-    for (const [x0, y0, x1, y1] of [[2, 2, 22, 20], [28, 2, 48, 20], [2, 28, 22, 46], [28, 28, 48, 46]]) { for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x++) if (x !== Math.round((x0 + x1) / 2)) wallAt(A, x, y, 'แถวเถาองุ่น'); }
-    carveRect(A, 25, 0, 25, 50, 'dirt'); carveRect(A, 0, 24, 50, 24, 'dirt');
-    wallRect(A, 22, 21, 28, 27, 'ผนังโรงไวน์'); carveRect(A, 23, 22, 27, 26, 'wood', 'โรงไวน์'); carve(A, 25, 27, 'wood'); carve(A, 25, 21, 'wood');
-    wallRect(A, 40, 47, 49, 50, 'บ้านคนงาน'); carveRect(A, 41, 48, 48, 49, 'dirt', 'หมู่บ้านคนงานไร่'); carve(A, 44, 47, 'dirt');
-    zone(A, 'แปลงองุ่นตะวันตกเฉียงเหนือ', 0, 0, 24, 23); zone(A, 'แปลงองุ่นตะวันออกเฉียงเหนือ', 26, 0, 50, 23); zone(A, 'แปลงองุ่นตะวันตกเฉียงใต้', 0, 25, 24, 50); zone(A, 'แปลงองุ่นตะวันออกเฉียงใต้', 26, 25, 50, 50);
-    zone(A, 'ทางเดินกลางไร่', 25, 0, 25, 50); zone(A, 'โรงไวน์', -1, -1, -1, -1); zone(A, 'หมู่บ้านคนงานไร่', -1, -1, -1, -1);
-    fl(25, 24, 'โรงบีบองุ่นเก่า', 'press', 'โรงบีบองุ่นเก่าลั่นเอี๊ยด ไม่มีใครใช้มานานแล้ว'); fl(24, 23, 'ทางลงห้องใต้ดินเก็บไหไวน์', 'wind', 'ห้องใต้ดินเย็นชื้น ไหไวน์ดินเผาเรียงเป็นแถวยาว กลิ่นไวน์บูดลอยออกมา');
-    fl(44, 48, 'หมู่บ้านคนงานไร่', null, 'บ้านคนงานว่างเปล่า มีแค่หม้อข้าวเก่ากับรองเท้าสานทิ้งไว้');
+    const Q = [['แปลงองุ่นตะวันตกเฉียงเหนือ', 4, 4, 94, 94], ['แปลงองุ่นตะวันออกเฉียงเหนือ', 106, 4, 196, 94], ['แปลงองุ่นตะวันตกเฉียงใต้', 4, 106, 94, 186], ['แปลงองุ่นตะวันออกเฉียงใต้', 106, 106, 196, 186]];
+    for (const [n, x0, y0, x1, y1] of Q) { zone(A, n, x0 - 3, y0 - 3, x1 + 3, y1 + 3); for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x++) if (x % 15) wallAt(A, x, y, 'แถวเถาองุ่น'); }
+    carveRect(A, 100, 0, 100, N - 1, 'dirt'); carveRect(A, 0, 100, N - 1, 100, 'dirt'); zone(A, 'ทางเดินกลางไร่', 99, 0, 101, N - 1); zone(A, 'ทางเดินกลางไร่', 0, 99, N - 1, 101);
+    wallRect(A, 86, 86, 114, 114, 'ผนังโรงไวน์'); carveRect(A, 87, 87, 113, 113, 'wood', 'โรงไวน์'); for (const [x, y] of [[100, 86], [100, 114], [86, 100], [114, 100]]) carve(A, x, y, 'wood');
+    for (let y = 90; y <= 110; y += 4) for (let x = 90; x <= 110; x++) if (Math.abs(x - 100) > 1) wallAt(A, x, y, 'ถังไวน์ไม้โอ๊ค');
+    wallRect(A, 140, 189, 197, 198, 'บ้านคนงาน'); carveRect(A, 141, 190, 196, 197, 'dirt', 'หมู่บ้านคนงานไร่'); carve(A, 168, 189, 'dirt'); carveRect(A, 101, 194, 140, 194, 'dirt');
+    for (let x = 146; x <= 190; x += 8) wallRect(A, x, 191, x + 2, 192, 'บ้านคนงาน');
+    carveRect(A, 8, 8, 30, 26, 'tile', 'วิลล่าเจ้าของไร่');
+    Z('โรงไวน์', 'หมู่บ้านคนงานไร่', 'วิลล่าเจ้าของไร่');
+    fl(100, 100, 'โรงบีบองุ่นเก่า', 'press', 'โรงบีบองุ่นเก่าลั่นเอี๊ยด ไม่มีใครใช้มานานแล้ว'); fl(96, 112, 'ทางลงห้องใต้ดินเก็บไหไวน์', 'wind', 'ห้องใต้ดินเย็นชื้น ไหไวน์ดินเผาเรียงเป็นแถวยาว กลิ่นไวน์บูดลอยออกมา');
+    fl(168, 195, 'หมู่บ้านคนงานไร่', null, 'บ้านคนงานว่างเปล่า มีแค่หม้อข้าวเก่ากับรองเท้าสานทิ้งไว้'); fl(19, 17, 'วิลล่าเจ้าของไร่', null, 'ห้องโถงปูกระเบื้องโมเสกรูปเทพบัคคัส ฝุ่นจับหนา');
+    A.pois.push(poi('rest', 150, 195, 'กองไฟในหมู่บ้านคนงาน จุดพัก', 'lighthouse'));
+    for (const v of [20, 50, 80, 120, 150, 180]) { addSign(A, 100, v); addSign(A, v, 100); }
   }
   if (sub === 'aqueduct') {
-    A.w = 11; A.h = 91; start = { x: 5, y: 90, f: 0 }; A.wdef = 'ขอบสะพาน ข้างล่างเป็นหุบเหวลึก'; A.edge = A.wdef; fillAll(A, A.wdef);
-    carveRect(A, 5, 0, 5, 90, 'concrete', 'ร่องน้ำบนสะพาน'); carveRect(A, 1, 6, 1, 84, 'dirt', 'ทางเดินใต้สะพาน');
-    [8, 20, 32, 44, 56, 68, 80].forEach((y, i) => { carveRect(A, 6, y - 1, 9, y + 1, 'rock', 'หอคอยพัก'); carveRect(A, 1, y, 4, y, 'rock', 'บันไดลงใต้สะพาน'); fl(8, y, 'หอคอยพักบนสะพาน', null, 'ห้องหินกันลมได้ มีม้านั่งหินกับตะเกียงเก่า บันไดฝั่งตะวันตกลงไปใต้สะพาน'); });
-    zone(A, 'ร่องน้ำบนสะพาน', -1, -1, -1, -1); zone(A, 'หอคอยพัก', -1, -1, -1, -1); zone(A, 'ทางเดินใต้สะพาน', -1, -1, -1, -1); zone(A, 'บันไดลงใต้สะพาน', -1, -1, -1, -1);
+    A.terrain = 'grass'; A.wdef = 'ต้นไม้ในหุบเขา'; A.edge = 'หน้าผาหุบเขา';
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (Math.abs(x - 100) > 6 && Math.random() < 0.1) wallAt(A, x, y, 'ต้นไม้ในหุบเขา');
+    const ry = x => 60 + Math.round(5 * Math.sin(x / 15));
+    for (let x = 0; x < N; x++) if (Math.abs(x - 100) > 5 && Math.abs(x - 30) > 0 && Math.abs(x - 170) > 0) for (const o of [0, 1]) wallAt(A, x, ry(x) + o, 'แม่น้ำในหุบเขา');
+    for (const fx of [30, 170]) { carve(A, fx, ry(fx), 'rock', 'ทางข้ามน้ำตื้น'); carve(A, fx, ry(fx) + 1, 'rock', 'ทางข้ามน้ำตื้น'); }
+    wallRect(A, 98, 4, 98, 196, 'ขอบสะพาน ข้างล่างเป็นหุบเหวลึก'); wallRect(A, 102, 4, 102, 196, 'ขอบสะพาน ข้างล่างเป็นหุบเหวลึก'); wallRect(A, 99, 4, 99, 196, 'ขอบสะพาน ข้างล่างเป็นหุบเหวลึก'); wallRect(A, 101, 4, 101, 196, 'ขอบสะพาน ข้างล่างเป็นหุบเหวลึก');
+    carveRect(A, 100, 4, 100, N - 1, 'concrete', 'ร่องน้ำบนสะพาน');
+    carveRect(A, 96, 6, 96, 194, 'dirt', 'ทางเดินใต้สะพาน'); carveRect(A, 104, 6, 104, 194, 'dirt', 'ทางเดินใต้สะพาน');
+    for (let y = 10, i = 1; y <= 190; y += 20, i++) { carveRect(A, 99, y - 1, 101, y + 1, 'rock', 'หอคอยพัก'); carveRect(A, 95, y, 98, y, 'rock', 'บันไดลงใต้สะพาน'); carveRect(A, 102, y, 105, y, 'rock', 'บันไดลงใต้สะพาน'); fl(101, y, 'หอคอยพักที่ ' + i, null, 'ห้องหินกันลมได้ มีม้านั่งหินกับตะเกียงเก่า บันไดสองฝั่งลงไปใต้สะพาน'); addSign(A, 100, y); }
+    carveRect(A, 10, 150, 40, 175, 'dirt', 'ไร่ขั้นบันได'); for (let y = 152; y <= 174; y += 3) for (let x = 12; x <= 38; x++) if (x % 9) wallAt(A, x, y, 'คันดินไร่ขั้นบันได');
+    carveRect(A, 150, 10, 190, 40, 'rock', 'เหมืองหินร้าง'); for (let i = 0; i < 40; i++) wallAt(A, U.ri(151, 189), U.ri(11, 39), 'ก้อนหินอ่อนแตก');
+    carveRect(A, 20, 20, 50, 40, 'gravel', 'ซากหมู่บ้านคนสร้างสะพาน'); for (const [hx, hy] of [[25, 25], [35, 25], [45, 25], [30, 35], [42, 35]]) wallRect(A, hx - 1, hy - 1, hx + 1, hy + 1, 'ซากบ้านหิน');
+    Z('ร่องน้ำบนสะพาน', 'หอคอยพัก', 'ทางเดินใต้สะพาน', 'บันไดลงใต้สะพาน', 'ทางข้ามน้ำตื้น', 'ไร่ขั้นบันได', 'เหมืองหินร้าง', 'ซากหมู่บ้านคนสร้างสะพาน');
+    zone(A, 'หุบเขาฝั่งตะวันตก', 0, 0, 97, N - 1); zone(A, 'หุบเขาฝั่งตะวันออก', 103, 0, N - 1, N - 1); A.zones.unshift(A.zones.pop()); A.zones.unshift(A.zones.pop());
+    fl(25, 162, 'ไร่ขั้นบันได', null, 'ชาวไร่ปลูกถั่วบนขั้นดิน มองขึ้นไปเห็นสะพานส่งน้ำสูงลิบ'); fl(170, 25, 'เหมืองหินร้าง', null, 'ก้อนหินที่ตัดไว้สร้างสะพานยังวางเรียงรอการขนย้าย');
+    A.pois.push(poi('rest', 35, 30, 'กระท่อมคนเลี้ยงแกะ จุดพัก', 'lighthouse'));
   }
   if (sub === 'wreck') {
-    A.h = 45; start = { x: 25, y: 44, f: 0 }; A.wdef = 'ผนังเรือ'; A.edge = 'ทะเลลึก'; fillAll(A, 'ทะเลลึก');
-    for (let y = 30; y <= 44; y++) { const inset = Math.max(0, 36 - y); carveRect(A, 4 + inset, y, 46 - inset, y, 'wood', 'ดาดฟ้าเรือ'); }
-    carveRect(A, 6, 16, 44, 28, 'wood', 'ห้องลูกเรือ'); for (const bx of [14, 22, 30, 38]) for (let y = 16; y <= 28; y++) if (y !== 21 && y !== 22) wallAt(A, bx, y, 'ผนังห้องลูกเรือ');
-    carveRect(A, 8, 2, 42, 14, 'wood', 'ห้องเก็บของจมน้ำ'); for (const by of [8]) for (let x = 8; x <= 42; x++) if (x % 9 !== 0) wallAt(A, x, by, 'ลังสินค้าซ้อนสูง');
-    for (const lx of [10, 40]) { carve(A, lx, 29, 'wood', 'บันไดในเรือ'); fl(lx, 29, 'บันไดลงห้องลูกเรือ', null, 'บันไดไม้ผุ ทางเหนือลงไปห้องลูกเรือ'); }
-    for (const lx of [18, 34]) { carve(A, lx, 15, 'wood', 'บันไดในเรือ'); fl(lx, 15, 'บันไดลงห้องเก็บของ', null, 'บันไดลงไปห้องเก็บของที่น้ำท่วมครึ่งหนึ่ง'); }
-    zone(A, 'ดาดฟ้าเรือ', -1, -1, -1, -1); zone(A, 'ห้องลูกเรือ', -1, -1, -1, -1); zone(A, 'ห้องเก็บของจมน้ำ', -1, -1, -1, -1); zone(A, 'บันไดในเรือ', -1, -1, -1, -1);
-    for (let y = 0; y < A.h; y++) for (let x = 0; x < A.w; x++) { const k = MK(x, y); if (A.walls.has(k) || cheb(x - start.x, y - start.y) <= 1 || y === 29 || y === 15 || A.pois.some(p => p.x === x && p.y === y)) continue; if (Math.random() < (y < 15 ? 0.2 : y < 29 ? 0.06 : 0.04)) A.water.add(k); }
+    A.wdef = 'ผนังเรือ'; A.edge = 'ทะเลลึก'; fillAll(A, 'ทะเลลึก');
+    carveRect(A, 0, 178, N - 1, N - 1, 'sand', 'ชายหาด'); zone(A, 'ชายหาด', -1, -1, -1, -1);
+    const ships = [[60, 14, 140, 100, ' เรือรบใหญ่'], [12, 112, 64, 160, ' เรือสินค้า'], [136, 112, 188, 160, ' เรือลาดตระเวน'], [150, 14, 194, 70, ' เรือประมง']];
+    for (const [x0, y0, x1, y1, tag] of ships) { const door = shipHull(A, x0, y0, x1, y1, tag); carveWinding(A, door.x, door.y + 1, door.x + U.ri(-10, 10), 178, 'gravel', 'สันทรายกลางทะเล', 0.25); }
+    carveWinding(A, 100, 101, 100, 178, 'gravel', 'สันทรายกลางทะเล', 0.2);
+    for (let i = 0; i < 6; i++) { const ix = U.ri(10, 190), iy = U.ri(100, 170); ellipseCells(ix, iy, 3, 2, (x, y) => carve(A, x, y, 'rock', 'โขดหินกลางทะเล')); }
+    Z('ดาดฟ้าเรือ', 'ห้องลูกเรือ', 'ห้องเก็บของจมน้ำ', 'บันไดในเรือ', 'สันทรายกลางทะเล', 'โขดหินกลางทะเล');
+    A.pois.push(poi('rest', 30, 190, 'ซากเรือชูชีพบนหาด จุดพัก', 'lighthouse')); fl(160, 188, 'ชายหาด', 'water', 'คลื่นซัดฝั่ง เศษไม้จากเรืออับปางกระจายเต็มหาด');
   }
   if (sub === 'necro') {
-    start = { x: 1, y: 49, f: 0 }; A.wdef = 'ผนังสุสานหินทราย'; genMaze(A, 1, 49);
-    for (let k = 0; k < 51 * 51; k++) { const x = k % 51, y = Math.floor(k / 51); if (!A.walls.has(MK(x, y))) { A.surf.set(MK(x, y), 'dirt'); A.zcell.set(MK(x, y), 'ทางเดินสุสาน'); } }
-    for (let i = 0; i < 12; i++) { const rx = 1 + 2 * U.ri(1, 23), ry = 1 + 2 * U.ri(1, 23); carveRect(A, rx - 1, ry - 1, rx + 1, ry + 1, 'tile', 'ห้องฝังศพ'); }
-    zone(A, 'ทางเดินสุสาน', -1, -1, -1, -1); zone(A, 'ห้องฝังศพ', -1, -1, -1, -1);
+    A.wdef = 'ผนังสุสานหินทราย';
+    genWeb(A, { step: 10, sx: BM, wall: 'ผนังสุสานหินทราย', floor: 'dirt', path: 'ทางเดินสุสาน', room: 0.3, rmax: 3, roomN: 'ห้องฝังศพ', roomFloor: 'tile', loop: 1, extra: 0.22 });
+    Z('ทางเดินสุสาน', 'ห้องฝังศพ');
   }
   if (sub === 'templum') {
-    A.terrain = 'marble'; A.wdef = 'เสาหินน้ำแข็ง'; A.edge = 'ผนังวิหาร';
-    for (const x of [16, 34]) for (let y = 6; y <= 46; y += 2) wallAt(A, x, y, 'เสาหินน้ำแข็ง');
-    for (const x of [6, 44]) for (let y = 8; y <= 44; y += 6) wallRect(A, x - 2, y, x + 2, y, 'ผนังห้องสวดด้านข้าง');
-    wallRect(A, 10, 2, 40, 2, 'ฉากกั้นแท่นบูชา'); carve(A, 25, 2, 'marble');
-    zone(A, 'ทางเดินข้าง', 0, 0, 50, 50); zone(A, 'โถงกลางวิหาร', 17, 0, 33, 50); zone(A, 'แท่นบูชา', 10, 0, 40, 1); zone(A, 'ทางเข้าวิหาร', 17, 47, 33, 50);
+    A.terrain = 'marble'; A.wdef = 'เสาหินน้ำแข็ง'; A.edge = 'กำแพงเขตศักดิ์สิทธิ์';
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if ((x < 44 || x > 156 || y < 14 || y > 176) && Math.random() < 0.08) wallAt(A, x, y, 'ต้นสนศักดิ์สิทธิ์');
+    wallRect(A, 50, 20, 150, 170, 'ผนังวิหาร'); carveRect(A, 51, 21, 149, 169, 'marble'); for (const [x, y] of [[100, 170], [50, 100], [150, 100]]) carve(A, x, y, 'marble');
+    for (const x of [70, 130]) for (let y = 38; y <= 164; y += 3) wallAt(A, x, y, 'เสาหินน้ำแข็ง');
+    for (const x0 of [51, 134]) for (let y = 40; y <= 160; y += 20) { wallRect(A, x0, y, x0 + 15, y, 'ผนังห้องสวดด้านข้าง'); carve(A, x0 === 51 ? 66 : 134, y, 'marble'); }
+    wallRect(A, 51, 34, 149, 34, 'ฉากกั้นแท่นบูชา'); carve(A, 100, 34, 'marble');
+    carveRect(A, 100, 171, 100, N - 1, 'concrete', 'ทางเข้าวิหาร');
+    wallRect(A, 165, 60, 195, 140, 'บ้านนักบวช'); carveRect(A, 166, 61, 194, 139, 'wood', 'เรือนนักบวช'); carve(A, 165, 100, 'wood'); for (let y = 70; y <= 130; y += 12) wallRect(A, 170, y, 190, y, 'ผนังห้องนักบวช');
+    zone(A, 'ลานรอบวิหาร', 0, 0, N - 1, N - 1); zone(A, 'ทางเดินข้าง', 51, 21, 149, 169); zone(A, 'โถงกลางวิหาร', 71, 35, 129, 169); zone(A, 'แท่นบูชา', 51, 21, 149, 33); zone(A, 'ทางเข้าวิหาร', 90, 160, 110, N - 1); Z('เรือนนักบวช');
+    A.pois.push(poi('rest', 180, 100, 'ห้องพักนักบวช จุดพัก', 'temple'));
   }
   if (sub === 'forum') {
     A.terrain = 'marble'; A.wdef = 'ซากเสาหิน'; A.edge = 'ซากกำแพงเมืองหลวง';
-    wallRect(A, 2, 2, 18, 12, 'ซากผนังบาซิลิกา'); carveRect(A, 3, 3, 17, 11, 'tile'); carve(A, 10, 12, 'tile');
-    wallRect(A, 32, 2, 48, 12, 'ซากผนังวิหาร'); carveRect(A, 33, 3, 47, 11, 'debris'); carve(A, 40, 12, 'debris');
-    wallRect(A, 2, 38, 14, 48, 'ซากผนังวังจักรพรรดิ'); carveRect(A, 3, 39, 13, 47, 'marble'); carve(A, 14, 43, 'marble');
-    for (let y = 16; y <= 36; y += 2) for (const x of [14, 36]) wallAt(A, x, y, 'ซากเสาหิน');
-    for (let y = 0; y < 51; y++) for (let x = 0; x < 51; x++) if (cheb(x - 25, y - 50) > 2 && !A.walls.has(MK(x, y)) && Math.random() < 0.06) wallAt(A, x, y, Math.random() < 0.4 ? 'รูปปั้นหินแตก' : 'กองซากหิน');
-    zone(A, 'ลานจัตุรัส', 0, 13, 50, 50); zone(A, 'ซากบาซิลิกา', 2, 2, 18, 12); zone(A, 'ซากวิหาร', 32, 2, 48, 12); zone(A, 'ซากวังจักรพรรดิ', 2, 38, 14, 48);
+    const B = [['ซากบาซิลิกา', 10, 10, 70, 50], ['ซากวิหารจูปิเตอร์', 130, 10, 190, 50], ['ซากวังจักรพรรดิ', 10, 140, 70, 190], ['ซากโรงอาบน้ำหลวง', 130, 140, 190, 190], ['ซากสภาเซเนต', 80, 20, 120, 45]];
+    for (const [n, x0, y0, x1, y1] of B) { wallRect(A, x0, y0, x1, y1, 'ซากผนัง' + n.slice(3)); carveRect(A, x0 + 1, y0 + 1, x1 - 1, y1 - 1, 'tile', n); carve(A, (x0 + x1) >> 1, y1 === 190 ? y0 : y1, 'tile', n); for (let i = 0; i < 25; i++) wallAt(A, U.ri(x0 + 2, x1 - 2), U.ri(y0 + 2, y1 - 2), 'กองซากหิน'); zone(A, n, -1, -1, -1, -1); fl((x0 + x1) >> 1, (y0 + y1) >> 1, n, null, 'ซากอาคารยิ่งใหญ่ เสาหินล้มระเนระนาด เสียงลมหวีดผ่านช่องหน้าต่าง'); }
+    for (let y = 60; y <= 135; y += 2) for (const x of [80, 120]) wallAt(A, x, y, 'แนวเสาระเบียง');
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (cheb(x - 100, y - 199) > 3 && !A.walls.has(MK(x, y)) && !A.zcell.has(MK(x, y)) && Math.random() < 0.05) wallAt(A, x, y, Math.random() < 0.4 ? 'รูปปั้นหินแตก' : 'กองซากหิน');
+    carveRect(A, 100, 0, 100, N - 1, 'debris', 'ถนนศักดิ์สิทธิ์ เวีย ซาครา'); carveRect(A, 0, 100, N - 1, 100, 'debris', 'ถนนศักดิ์สิทธิ์ เวีย ซาครา'); Z('ถนนศักดิ์สิทธิ์ เวีย ซาครา');
+    zone(A, 'ลานจัตุรัส', 0, 0, N - 1, N - 1); A.zones.unshift(A.zones.pop());
+    A.pois.push(poi('rest', 100, 150, 'ซุ้มประตูชัยที่ยังตั้งอยู่ จุดพัก', 'temple'));
   }
   if (sub === 'arena') {
-    A.terrain = 'concrete'; A.wdef = 'ผนังหินของสนาม'; A.edge = 'กำแพงด้านนอกสนาม'; fillAll(A, 'ผนังหินของสนาม');
-    carveRect(A, 25, 30, 25, 50, 'concrete', 'ทางเข้าสนาม'); carveRect(A, 6, 30, 44, 30, 'concrete', 'ทางเดินใต้อัฒจันทร์');
-    carveRect(A, 6, 4, 6, 30, 'concrete', 'ทางเดินใต้อัฒจันทร์'); carveRect(A, 44, 4, 44, 30, 'concrete', 'ทางเดินใต้อัฒจันทร์'); carveRect(A, 6, 4, 44, 4, 'concrete', 'ทางเดินใต้อัฒจันทร์');
-    carveRect(A, 14, 10, 36, 24, 'dirt', 'ลานทรายกลางสนาม'); carveRect(A, 25, 25, 25, 29, 'concrete'); carveRect(A, 25, 5, 25, 9, 'concrete');
-    carveRect(A, 8, 34, 18, 40, 'wood', 'ห้องพักนักสู้'); carve(A, 13, 31, 'wood'); carveRect(A, 13, 31, 13, 33, 'wood');
-    carveRect(A, 32, 34, 42, 40, 'dirt', 'คอกสัตว์'); carveRect(A, 37, 31, 37, 33, 'dirt');
-    carveRect(A, 1, 4, 4, 30, 'concrete', 'อัฒจันทร์'); carveRect(A, 46, 4, 49, 30, 'concrete', 'อัฒจันทร์'); carve(A, 5, 17, 'concrete'); carve(A, 45, 17, 'concrete');
-    for (const z of ['ทางเข้าสนาม', 'ทางเดินใต้อัฒจันทร์', 'ลานทรายกลางสนาม', 'ห้องพักนักสู้', 'คอกสัตว์', 'อัฒจันทร์']) zone(A, z, -1, -1, -1, -1, z === 'อัฒจันทร์' || z === 'ลานทรายกลางสนาม' ? { amb: 'arena' } : {});
-    A.pois.push(poi('arenaSand', 25, 17, 'ลานทรายกลางสนาม ลงแข่ง', 'circus'), poi('lanista', 13, 37, 'ลานิสตา ครูฝึกกลาดิเอเตอร์', 'npc'));
-    fl(37, 37, 'คอกสัตว์', 'lair', 'สิงโตและหมีในกรงเหล็กคำรามใส่คุณ'); fl(2, 17, 'อัฒจันทร์ฝั่งตะวันตก', 'circus', 'ฝูงชนนั่งเต็มอัฒจันทร์ ตะโกนเชียร์เสียงดังสนั่น'); fl(48, 17, 'อัฒจันทร์ฝั่งตะวันออก', 'circus', 'คนขายขนมปังเดินตะโกนขายไปตามขั้นอัฒจันทร์');
+    A.terrain = 'concrete'; A.wdef = 'ผนังหินของสนาม'; A.edge = 'กำแพงด้านนอกสนาม';
+    const E = (x, y) => ((x - 100) / 92) ** 2 + ((y - 92) / 78) ** 2;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const e = E(x, y);
+      if (e > 1) A.zcell.set(MK(x, y), 'ลานรอบสนาม');
+      else if (e > 0.88) wallAt(A, x, y, 'กำแพงด้านนอกสนาม');
+      else if (e > 0.76) { A.surf.set(MK(x, y), 'concrete'); A.zcell.set(MK(x, y), 'ทางเดินใต้อัฒจันทร์'); }
+      else if (e > 0.4) { if (Math.round(Math.sqrt(e) * 40) % 3 === 0 && Math.abs(x - 100) > 1 && Math.abs(y - 92) > 1) wallAt(A, x, y, 'ขั้นอัฒจันทร์'); else A.zcell.set(MK(x, y), 'อัฒจันทร์'); }
+      else if (e > 0.34) wallAt(A, x, y, 'กำแพงกั้นลานประลอง');
+      else { A.surf.set(MK(x, y), 'dirt'); A.zcell.set(MK(x, y), 'ลานทรายกลางสนาม'); }
+    }
+    carveRect(A, 100, 0, 100, N - 1, 'concrete'); carveRect(A, 0, 92, N - 1, 92, 'concrete');
+    for (const [z, o] of [['ทางเดินใต้อัฒจันทร์', {}], ['ลานทรายกลางสนาม', { amb: 'arena' }], ['อัฒจันทร์', { amb: 'arena' }], ['ลานรอบสนาม', {}], ['ห้องพักนักสู้', {}], ['คอกสัตว์', {}]]) zone(A, z, -1, -1, -1, -1, o);
+    wallRect(A, 40, 176, 80, 196, 'ผนังห้องพักนักสู้'); carveRect(A, 41, 177, 79, 195, 'wood', 'ห้องพักนักสู้'); carve(A, 60, 176, 'wood');
+    wallRect(A, 120, 176, 160, 196, 'กรงเหล็ก'); carveRect(A, 121, 177, 159, 195, 'dirt', 'คอกสัตว์'); carve(A, 140, 176, 'dirt');
+    A.pois.push(poi('arenaSand', 100, 92, 'ลานทรายกลางสนาม ลงแข่ง', 'circus'), poi('lanista', 60, 186, 'ลานิสตา ครูฝึกกลาดิเอเตอร์', 'npc'));
+    fl(140, 186, 'คอกสัตว์', 'lair', 'สิงโตและหมีในกรงเหล็กคำรามใส่คุณ'); fl(30, 92, 'อัฒจันทร์ฝั่งตะวันตก', 'circus', 'ฝูงชนนั่งเต็มอัฒจันทร์ ตะโกนเชียร์เสียงดังสนั่น'); fl(170, 92, 'อัฒจันทร์ฝั่งตะวันออก', 'circus', 'คนขายขนมปังเดินตะโกนขายไปตามขั้นอัฒจันทร์');
+    for (const y of [8, 176]) addSign(A, 100, y); addSign(A, 12, 92); addSign(A, 188, 92);
   }
-  const dist = sub === 'necro' ? bfs(A, start.x, start.y) : closeUnreachable(A, start);
-  for (const k of A.water) if (!dist.has(k)) A.water.delete(k);
+  const dist = finish(A, start);
   A.pois.forEach(p => fixPoi(A, p));
   const place = zplacer(A, start, new Map([...dist].filter(([k]) => !A.water.has(k))));
   A.pois.push(poi('exit', start.x, start.y, 'ทางกลับชานเมือง' + CITIES[c].n, 'exit'));
-  A.landmarks = A.pois.filter(p => p.type === 'arenaSand').concat(A.pois.filter(p => p.type === 'flavor').slice(0, 1));
+  A.landmarks = A.pois.filter(p => p.type === 'arenaSand' || p.type === 'rest').concat(A.pois.filter(p => p.type === 'flavor').slice(0, 2));
   if (sub === 'arena') return { A, start };
-  if (sub === 'vine') for (let i = 0; i < 24; i++) { const p = place(2, null, (x, y, z) => y % 2 === 1 && z && z.n.startsWith('แปลง')); if (p) A.pois.push(poi('grape', p.x, p.y, 'เถาองุ่น', 'herb')); }
-  if (sub === 'wreck' && qst('c4s5') && qst('c4s5').st === 'active' && !qst('c4s5').prog[0]) { const p = place(16, 'far'); if (p) A.pois.push(poi('lighthouse', p.x, p.y, 'ประภาคารบนซากเรือ', 'lighthouse', { q: 'c4s5' })); }
+  if (sub === 'vine') for (let i = 0; i < 80; i++) { const p = place(2, null, (x, y, z) => z && z.n.startsWith('แปลง') && !A.walls.has(MK(x, y - 1))); if (p) A.pois.push(poi('grape', p.x, p.y, 'เถาองุ่น', 'herb')); }
+  if (sub === 'wreck' && qst('c4s5') && qst('c4s5').st === 'active' && !qst('c4s5').prog[0]) { const p = place(60, 'far'); if (p) A.pois.push(poi('lighthouse', p.x, p.y, 'ประภาคารบนซากเรือ', 'lighthouse', { q: 'c4s5' })); }
   if (sub === 'templum' && qst('c6mx') && qst('c6mx').st === 'active' && !qst('c6mx').prog[0]) { const p = place(16, null, 'แท่นบูชา'); if (p) A.pois.push(poi('bells', p.x, p.y, 'ระฆังน้ำแข็งชุดสุดท้าย', 'bells', { q: 'c6mx' })); }
   questFinds(A, c, 'a3');
-  A.queue.forEach(f => { const p = place(10); if (p) A.pois.push(poi('find', p.x, p.y, f.n, f.snd, { q: f.q, qi: f.qi, hidden: f.hidden, quiet: f.quiet })); });
-  if (!G.p.flags['ab' + c]) { const p = place(20, 'far'); if (p) A.pois.push(poi('lair3', p.x, p.y, 'ที่อยู่ของ' + ENEMIES[D.boss].n, 'lair')); }
+  A.queue.forEach(f => { const p = place(20); if (p) A.pois.push(poi('find', p.x, p.y, f.n, f.snd, { q: f.q, qi: f.qi, hidden: f.hidden, quiet: f.quiet })); });
+  if (!G.p.flags['ab' + c]) { const p = place(60, 'far'); if (p) A.pois.push(poi('lair3', p.x, p.y, 'ที่อยู่ของ' + ENEMIES[D.boss].n, 'lair')); }
   placeEcoin(A, place, c, 'a');
-  for (let i = 0; i < 3; i++) if (Math.random() < 0.6) { const p = place(8); if (p) A.pois.push(poi('chest', p.x, p.y, 'หีบสมบัติ', 'chest')); }
-  const lv = () => U.ri(D.lv[0], D.lv[1]), n = sub === 'aqueduct' ? 18 : 28;
-  spawnEnemies(A, D.e, n, lv, m => place(Math.max(m, 6)));
+  for (let i = 0; i < 6; i++) { const p = place(25); if (p) A.pois.push(poi('chest', p.x, p.y, 'หีบสมบัติ', 'chest')); }
+  const lv = () => U.ri(D.lv[0], D.lv[1]);
+  setPop(A, D.e, lv);
   bountyEnemy(A, place, D.lv[1]);
-  setSpawn(A, D.e, lv, n + 6, 22);
   return { A, start };
 }
 function enterArea3(c) {
   AudioSys.sample('door_open', { vol: 0.5, dur: 1.4, offset: 0 }); goArea(makeArea3(c));
 }
 
-// ===================== สุสานใต้ดิน 31 x 31 ต่อชั้น =====================
+// ===================== สุสานใต้ดิน 200 x 200 ต่อชั้น (10 ชั้น) =====================
 function makeCata(floor) {
-  const A = blankArea({ kind: 'cata', c: 3, floor, n: 'คาตาคุมไบ ชั้น ' + floor, w: 31, h: 31, terrain: 'concrete', amb: 'cata', wdef: 'ผนังช่องวางศพ' });
-  const start = { x: 1, y: 29, f: 0 }; genMaze(A, 1, 29);
-  for (let y = 0; y < 31; y++) for (let x = 0; x < 31; x++) { const k = MK(x, y); if (A.walls.has(k)) A.wname.set(k, 'ผนังช่องวางศพ'); else A.zcell.set(k, 'ทางเดินช่องศพ'); }
-  for (let i = 0; i < 7; i++) { const rx = 1 + 2 * U.ri(1, 13), ry = 1 + 2 * U.ri(1, 13); carveRect(A, rx - 1, ry - 1, rx + 1, ry + 1, 'tile', 'ห้องฝังศพตระกูล'); }
+  floor = Math.min(10, floor);
+  const A = blankArea({ kind: 'cata', c: 3, floor, n: 'คาตาคุมไบ ชั้น ' + floor, w: BN, h: BN, cx: BM, cy: BM, terrain: 'concrete', amb: 'cata', wdef: 'ผนังช่องวางศพ' });
+  const start = { x: BM, y: BN - 1, f: 0 };
+  genWeb(A, { step: 10, sx: BM, wall: 'ผนังช่องวางศพ', floor: 'concrete', path: 'ทางเดินช่องศพ', room: 0.25, rmax: 3, roomN: 'ห้องฝังศพตระกูล', roomFloor: 'tile', loop: 1, extra: 0.22 });
   zone(A, 'ทางเดินช่องศพ', -1, -1, -1, -1); zone(A, 'ห้องฝังศพตระกูล', -1, -1, -1, -1); zone(A, 'โบสถ์ใต้ดิน', -1, -1, -1, -1);
-  const dist = bfs(A, start.x, start.y), place = zplacer(A, start, dist);
+  const dist = finish(A, start), place = zplacer(A, start, dist);
   A.pois.push(poi('exit', start.x, start.y, 'บันไดกลับขึ้นวิหาร', 'exit'));
-  const far = [...dist.entries()].sort((a, b) => b[1] - a[1])[0][0].split(',').map(Number);
-  A.far = far;
-  if (CATA_BOSS[floor]) A.pois.push(poi('cataboss', far[0], far[1], 'ประตูหินของ' + ENEMIES[CATA_BOSS[floor][0]].n, 'lair'));
-  else A.pois.push(poi('stairs', far[0], far[1], 'ช่องลมลงชั้น ' + (floor + 1), 'wind'));
-  if (floor % 5 === 3) { const p = place(8, null, 'ห้องฝังศพตระกูล'); if (p) { carveRect(A, p.x - 1, p.y - 1, p.x + 1, p.y + 1, 'tile', 'โบสถ์ใต้ดิน'); A.pois.push(poi('rest', p.x, p.y, 'โบสถ์ใต้ดิน จุดพักที่ปลอดภัย', 'temple')); } }
-  if (floor === 7 && !G.p.souls.includes(8)) { const p = place(8, null, 'ห้องฝังศพตระกูล'); if (p) A.pois.push(poi('bulla', p.x, p.y, 'บุลลาของเด็กชาย', 'secret', { hidden: 1 })); }
+  const mid = [...dist].filter(([k, d]) => d >= 240 && d <= 320 && !A.water.has(k)), fk = mid.length ? U.pick(mid)[0].split(',').map(Number) : null;
+  const far = fk ? { x: fk[0], y: fk[1] } : place(0, 'far') || { x: 100, y: 2 };
+  A.far = [far.x, far.y];
+  if (CATA_BOSS[floor]) A.pois.push(poi('cataboss', far.x, far.y, 'ประตูหินของ' + ENEMIES[CATA_BOSS[floor][0]].n, 'lair'));
+  else A.pois.push(poi('stairs', far.x, far.y, 'ช่องลมลงชั้น ' + (floor + 1), 'wind'));
+  if (floor === 2 || floor === 7) { const p = place(60, null, 'ห้องฝังศพตระกูล'); if (p) { carveRect(A, p.x - 1, p.y - 1, p.x + 1, p.y + 1, 'tile', 'โบสถ์ใต้ดิน'); A.pois.push(poi('rest', p.x, p.y, 'โบสถ์ใต้ดิน จุดพักที่ปลอดภัย', 'temple')); } }
+  if (floor === 4 && !G.p.souls.includes(8)) { const p = place(40, null, 'ห้องฝังศพตระกูล'); if (p) A.pois.push(poi('bulla', p.x, p.y, 'บุลลาของเด็กชาย', 'secret', { hidden: 1 })); }
   if (floor === 10) placeEcoin(A, place, 3, 'a');
-  for (let i = 0; i < 2; i++) if (Math.random() < 0.55) { const p = place(6, null, 'ห้องฝังศพตระกูล'); if (p) A.pois.push(poi('chest', p.x, p.y, 'หีบสมบัติในสุสาน', 'chest', { cata: 1 })); }
-  const lv = () => Math.min(60, Math.round(30 + floor * 1.2)), list = ['catulus', 'lemures', 'mummy', 'strix', 'echo', 'mus'], n = 14 + Math.floor(floor / 3);
-  spawnEnemies(A, list, n, lv, m => place(Math.max(m, 5)));
-  setSpawn(A, list, lv, n + 4, 22);
-  A.landmarks = A.pois.filter(p => p.type === 'stairs' || p.type === 'cataboss');
+  for (let i = 0; i < 5; i++) { const p = place(25, null, 'ห้องฝังศพตระกูล'); if (p) A.pois.push(poi('chest', p.x, p.y, 'หีบสมบัติในสุสาน', 'chest', { cata: 1 })); }
+  setPop(A, ['catulus', 'lemures', 'mummy', 'strix', 'echo', 'mus'], () => Math.min(60, Math.round(30 + floor * 2.4)));
+  A.landmarks = A.pois.filter(p => p.type === 'stairs' || p.type === 'cataboss' || p.type === 'rest');
   return { A, start };
 }
 
-// ===================== ทางโรมันระหว่างเมือง =====================
+// ===================== ทางโรมันระหว่างเมือง 200 x 200 =====================
 function makeVia(from, to) {
-  const gap = Math.abs(to - from), H = U.clamp(60 + gap * 30, 90, 200), W = 15;
+  const N = BN, M = BM, gap = Math.abs(to - from);
   const road = VIA_NAMES[Math.min(5, Math.max(to, from) - 2)] || VIA_NAMES[0];
-  const A = blankArea({ kind: 'via', c: from, to, n: road + ' ไป' + CITIES[to].n, w: W, h: H, cx: 7, cy: 0, terrain: 'grass', amb: 'sky', wdef: 'ทุ่งนาและป่าข้างทาง', edge: 'ทุ่งกว้างข้างทาง' });
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (Math.abs(x - 7) > 1 && Math.random() < 0.16) wallAt(A, x, y, 'ต้นไม้และพุ่มไม้ข้างทาง');
-  carveRect(A, 7, 0, 7, H - 1, 'cement', 'ถนนโรมัน'); carveRect(A, 6, 0, 6, H - 1, 'grass', 'ไหล่ทาง'); carveRect(A, 8, 0, 8, H - 1, 'grass', 'ไหล่ทาง');
+  const A = blankArea({ kind: 'via', c: from, to, n: road + ' ไป' + CITIES[to].n, w: N, h: N, cx: M, cy: M, terrain: 'grass', amb: 'sky', wdef: 'ทุ่งนาและป่าข้างทาง', edge: 'ทุ่งกว้างสุดเขต' });
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const d = Math.abs(x - M); if (d > 2 && Math.random() < (d > 60 ? 0.22 : 0.12)) wallAt(A, x, y, d > 60 ? 'ป่าทึบข้างทาง' : 'ต้นไม้และพุ่มไม้ข้างทาง'); }
+  zone(A, 'ทุ่งฝั่งตะวันตก', 0, 0, M - 3, N - 1); zone(A, 'ทุ่งฝั่งตะวันออก', M + 3, 0, N - 1, N - 1);
+  carveRect(A, M, 0, M, N - 1, 'cement', 'ถนนโรมัน'); carveRect(A, M - 1, 0, M - 1, N - 1, 'grass', 'ไหล่ทาง'); carveRect(A, M + 1, 0, M + 1, N - 1, 'grass', 'ไหล่ทาง');
   zone(A, 'ถนนโรมัน', -1, -1, -1, -1); zone(A, 'ไหล่ทาง', -1, -1, -1, -1);
-  const start = { x: 7, y: H - 1, f: 0 };
-  A.pois.push(poi('exit', 7, H - 1, 'ทางกลับ' + CITIES[from].n, 'exit'), poi('viaEnd', 7, 0, 'ประตูเมือง' + CITIES[to].n, 'cart'));
-  for (let y = H - 11; y > 2; y -= 15) A.pois.push(poi('flavor', 8, y, 'หลักบอกระยะทาง', null, { say: `หลักหินบอกระยะ เหลืออีก ${y} ก้าวถึง${CITIES[to].n}` }));
-  const kinds = U.shuffle(['village', 'mansio', 'shrine', 'farm', 'tombs', 'camp']), spots = [];
-  for (let i = 0, y = H - 20; y > 12; y -= 24, i++) { const side = i % 2 ? 1 : -1, cx = 7 + side * 4, k = kinds[i % kinds.length]; spots.push([k, cx, y]); }
+  const start = { x: M, y: N - 1, f: 0 };
+  A.pois.push(poi('exit', M, N - 1, 'ทางกลับ' + CITIES[from].n, 'exit'), poi('viaEnd', M, 0, 'ประตูเมือง' + CITIES[to].n, 'cart'));
+  for (let y = N - 20; y > 5; y -= 20) A.pois.push(poi('flavor', M + 1, y, 'หลักบอกระยะทาง', null, { say: `หลักหินบอกระยะ เหลืออีก ${y} ก้าวถึง${CITIES[to].n}` }));
+  const kinds = U.shuffle(['village', 'mansio', 'shrine', 'farm', 'tombs', 'camp', 'village', 'farm']), spots = [];
+  for (let i = 0, y = N - 22; y > 14; y -= 22, i++) { const side = i % 2 ? 1 : -1, cx = M + side * U.ri(18, 60), k = kinds[i % kinds.length]; spots.push([k, cx, y]); }
   for (const [k, cx, y] of spots) {
-    carveRect(A, Math.min(cx, 7), y, Math.max(cx, 7), y, 'dirt'); carveRect(A, cx - 2, y - 2, cx + 2, y + 2, k === 'mansio' ? 'wood' : 'dirt');
-    if (k === 'village') { zone(A, 'หมู่บ้านริมทาง', cx - 2, y - 2, cx + 2, y + 2, { amb: 'village' }); A.pois.push(poi('citizen', cx, y, 'ชาวบ้านริมทาง', 'npc', { walker: 0 })); }
-    if (k === 'mansio') { zone(A, 'จุดพักม้า มันซิโอ', cx - 2, y - 2, cx + 2, y + 2); A.pois.push(poi('mansio', cx, y, 'จุดพักม้า มันซิโอ', 'inn')); }
-    if (k === 'shrine') { zone(A, 'ศาลเจ้าริมทาง', cx - 2, y - 2, cx + 2, y + 2); A.pois.push(poi('shrine', cx, y, 'ศาลเจ้าริมทาง', 'temple')); }
-    if (k === 'farm') { zone(A, 'ฟาร์มริมทาง', cx - 2, y - 2, cx + 2, y + 2, { amb: 'village' }); A.pois.push(poi('flavor', cx, y, 'ฟาร์มริมทาง', 'goat', { say: 'ชาวนายื่นนมแพะให้ดื่ม เลือดฟื้นเล็กน้อย' , heal: 0.1 })); }
-    if (k === 'tombs') { zone(A, 'สุสานริมทาง', cx - 2, y - 2, cx + 2, y + 2, { amb: 'void' }); A.pois.push(poi('flavor', cx, y, 'สุสานริมทาง', null, { say: 'หลุมศพหินเรียงริมถนน ลมพัดเย็นวาบ' })); }
-    if (k === 'camp') { zone(A, 'ค่ายโจร', cx - 2, y - 2, cx + 2, y + 2); A.pois.push(poi('chest', cx, y, 'หีบของโจร', 'chest')); }
+    carveWinding(A, M, y, cx, y, 'dirt', 'ทางแยกเข้าหมู่บ้าน', 0.15); carveRect(A, cx - 5, y - 5, cx + 5, y + 5, k === 'mansio' ? 'wood' : 'dirt');
+    addSign(A, M, y);
+    if (k === 'village') { zone(A, 'หมู่บ้านริมทาง', cx - 5, y - 5, cx + 5, y + 5, { amb: 'village' }); for (const [hx, hy] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) wallAt(A, cx + hx, y + hy, 'บ้านชาวบ้าน'); A.pois.push(poi('citizen', cx, y, 'ชาวบ้านริมทาง', 'npc', { walker: 0 })); }
+    if (k === 'mansio') { zone(A, 'จุดพักม้า มันซิโอ', cx - 5, y - 5, cx + 5, y + 5); A.pois.push(poi('mansio', cx, y, 'จุดพักม้า มันซิโอ', 'inn'), poi('rest', cx + 2, y + 2, 'เตียงในจุดพักม้า จุดพัก', 'lighthouse')); }
+    if (k === 'shrine') { zone(A, 'ศาลเจ้าริมทาง', cx - 5, y - 5, cx + 5, y + 5); A.pois.push(poi('shrine', cx, y, 'ศาลเจ้าริมทาง', 'temple')); }
+    if (k === 'farm') { zone(A, 'ฟาร์มริมทาง', cx - 5, y - 5, cx + 5, y + 5, { amb: 'village' }); A.pois.push(poi('flavor', cx, y, 'ฟาร์มริมทาง', 'goat', { say: 'ชาวนายื่นนมแพะให้ดื่ม เลือดฟื้นเล็กน้อย', heal: 0.1 })); }
+    if (k === 'tombs') { zone(A, 'สุสานริมทาง', cx - 5, y - 5, cx + 5, y + 5, { amb: 'void' }); for (let gx = cx - 4; gx <= cx + 4; gx += 2) wallAt(A, gx, y - 3, 'หลุมศพหิน'); A.pois.push(poi('flavor', cx, y, 'สุสานริมทาง', null, { say: 'หลุมศพหินเรียงริมถนน ลมพัดเย็นวาบ' })); }
+    if (k === 'camp') { zone(A, 'ค่ายโจร', cx - 5, y - 5, cx + 5, y + 5); A.pois.push(poi('chest', cx, y, 'หีบของโจร', 'chest')); }
   }
   const lv = Math.round((CITIES[from].lv[1] + CITIES[to].lv[0]) / 2);
-  const dist = closeUnreachable(A, start), place = zplacer(A, start, dist);
-  const ev = U.pick(['merchant', 'patrol', 'traveler']); const ep = place(20, null, (x, y) => y > 10 && y < H - 10); if (ep) A.pois.push(poi(ev, ep.x, ep.y, ev === 'merchant' ? 'พ่อค้าเร่ริมทาง' : ev === 'patrol' ? 'ทหารลาดตระเวน' : 'คนเดินทางหลงทาง', 'npc'));
-  const nb = 4 + gap * 3;
-  for (let i = 0; i < nb; i++) { const p = place(10, null, (x, y, z) => y > 5 && y < H - 8 && !(z && z.n === 'จุดพักม้า มันซิโอ')); if (p) A.enemies.push({ e: U.pick(['bandit', 'bandit', 'wolf']), lv, x: p.x, y: p.y, t: U.rnd(1, 3), aggro: false }); }
-  const camp = spots.find(s => s[0] === 'camp'); if (camp) for (let i = 0; i < 3; i++) { const p = place(4, null, (x, y, z) => z && z.n === 'ค่ายโจร'); if (p) A.enemies.push({ e: 'bandit', lv: lv + 2, x: p.x, y: p.y, t: U.rnd(1, 3), aggro: false }); }
-  setSpawn(A, ['bandit', 'wolf'], () => lv, nb + 3, 30);
-  A.landmarks = A.pois.filter(p => p.type === 'viaEnd');
+  const dist = finish(A, start); A.pois.forEach(p => fixPoi(A, p)); const place = zplacer(A, start, dist);
+  const ev = U.pick(['merchant', 'patrol', 'traveler']); const ep = place(40, null, (x, y) => y > 20 && y < N - 20); if (ep) A.pois.push(poi(ev, ep.x, ep.y, ev === 'merchant' ? 'พ่อค้าเร่ริมทาง' : ev === 'patrol' ? 'ทหารลาดตระเวน' : 'คนเดินทางหลงทาง', 'npc'));
+  const camp = spots.find(s => s[0] === 'camp'); if (camp) for (let i = 0; i < 4; i++) { const p = place(4, null, (x, y, z) => z && z.n === 'ค่ายโจร'); if (p) A.enemies.push({ e: 'bandit', lv: lv + 2, x: p.x, y: p.y, t: U.rnd(1, 3), aggro: false }); }
+  for (let i = 0; i < 3; i++) { const p = place(20); if (p) A.pois.push(poi('herb', p.x, p.y, 'สมุนไพรข้างทาง', 'herb')); }
+  setPop(A, ['bandit', 'bandit', 'wolf'], () => lv + U.ri(-1, 1 + gap), { ok: (x, y) => Math.abs(x - M) > 1 });
+  A.landmarks = A.pois.filter(p => p.type === 'viaEnd' || p.type === 'rest');
   return { A, start };
 }
 function walkVia(to) {
   const from = G.p.city; if (to === from) return say('คุณอยู่ที่' + CITIES[to].n + 'แล้ว');
   Game.popTo('area'); AudioSys.ui.select(); goArea(makeVia(from, to));
 }
-
 // ===================== สถานที่ใหม่และระบบช่วยเดิน =====================
 const LORE = [
   ['ตำนานผู้พิทักษ์', 'นานมาแล้ว ดินแดนผู้พิทักษ์ส่งนักรบมาที่นี่ทุกหนึ่งร้อยปี เพื่อฟังเสียงที่หายไปจากดินแดนไร้สิ้นสุด แล้วนำมันกลับคืน'],
@@ -3486,7 +3674,8 @@ function landmarkTick(sc, dt) {
   const A = sc.area; if (!A.landmarks || !A.landmarks.length) return;
   sc.lmT = (sc.lmT ?? 4) - dt; if (sc.lmT > 0) return; sc.lmT = 7;
   const { x, y, f } = G.pos, R = sc.hearR();
-  for (const p of A.landmarks) { if (!A.pois.includes(p) || !p.snd) continue; const d = cheb(p.x - x, p.y - y); if (d <= R) continue; AudioSys.beacon(p.snd, { angle: relAngle(p.x - x, p.y - y, f), dist: Math.min(6, 2 + d / 8), gain: 0.4 }); }
+  const lm = A.landmarks.filter(p => A.pois.includes(p) && p.snd && cheb(p.x - x, p.y - y) > R).sort((a, b) => cheb(a.x - x, a.y - y) - cheb(b.x - x, b.y - y)).slice(0, 2);
+  for (const p of lm) { const d = cheb(p.x - x, p.y - y); AudioSys.beacon(p.snd, { angle: relAngle(p.x - x, p.y - y, f), dist: Math.min(6, 2 + d / 8), gain: 0.4 }); }
 }
 // เสียงประจำสถานที่ในเมือง ได้ยินเมื่อเดินเข้าใกล้ ทิศทางตามตำแหน่งจริง
 function townEmitters(A, c) {
@@ -3496,30 +3685,34 @@ function townEmitters(A, c) {
   em(P('smith', 34, 30), 7, ['b_smith', 'clang'], [4, 7], { vol: 0.4 });
   em(P('training', 42, 8), 11, ['x_clash', 'w_sword_strike', 'x_shield1', 'x_shield2', 'n_strike1', 'n_strike2', 'w_metal_hit'], [1.6, 3.2], { vol: 0.4, day: 1 });
   em(P('training', 42, 8), 11, ['x_grunt1', 'x_grunt2', 'x_grunt3', 'x_grunt4', 'e_shout1'], [3.5, 6.5], { vol: 0.35, day: 1 });
-  em(P('temple', 12, 16), 80, ['t_bigbell', 't_church'], [75, 120], { vol: 0.5, far: 1, dur: 7 });
+  em(P('temple', 12, 16), 260, ['t_bigbell', 't_church'], [75, 120], { vol: 0.5, far: 1, dur: 7 });
   em(P('temple', 12, 16), 6, ['n_choir1', 'n_choir3', 'n_choir5'], [7, 12], { vol: 0.35 });
   em(P('inn', 34, 20), 7, ['t_laff', 't_laff1', 't_crowdlaugh'], [5, 9], { vol: 0.42, day: 1, dur: 3 });
   em(P('inn', 34, 20), 6, ['x_snore'], [5, 8], { vol: 0.35, night: 1 });
   em(P('library', 12, 8), 4, ['t_pages', 'm_page'], [5, 9], { vol: 0.4 });
   em(P('fair', 10, 30), 9, ['t_fairmusic'], [11.5, 13], { vol: 0.32, day: 1 });
-  em([5, 30], 8, ['x_coin', 'n_coin1', 'n_coin2', 't_laff1'], [4, 8], { vol: 0.35, day: 1 });
+  em([24, 123], 14, ['x_coin', 'n_coin1', 'n_coin2', 't_laff1'], [4, 8], { vol: 0.35, day: 1 });
   em(P('well', 16, 44), 5, ['t_bucket', 't_splash'], [7, 12], { vol: 0.45 });
-  em([12, 46], 10, ['t_kids1', 't_kids2', 't_kids3', 't_kids4', 't_giggle'], [7, 13], { vol: 0.38, day: 1, dur: 4 });
-  em([5, 42], 12, ['t_dog1', 't_dog2', 't_yap'], [8, 16], { vol: 0.42 });
-  em([42, 45], 9, ['t_crowdlaugh', 'm_clap', 'x_applause'], [10, 18], { vol: 0.32, day: 1, dur: 4 });
-  em([5, 4], 8, ['t_wchimes', 't_chimes', 'a_windchime'], [8, 14], { vol: 0.32, dur: 4 });
-  em([5, 4], 8, ['t_birds'], [9, 13], { vol: 0.32, day: 1, dur: 6 });
+  em([24, 178], 14, ['t_kids1', 't_kids2', 't_kids3', 't_kids4', 't_giggle'], [7, 13], { vol: 0.38, day: 1, dur: 4 });
+  em([40, 160], 16, ['t_dog1', 't_dog2', 't_yap'], [8, 16], { vol: 0.42 });
+  em([123, 175], 14, ['t_crowdlaugh', 'm_clap', 'x_applause'], [10, 18], { vol: 0.32, day: 1, dur: 4 });
+  em([21, 21], 12, ['t_wchimes', 't_chimes', 'a_windchime'], [8, 14], { vol: 0.32, dur: 4 });
+  em([21, 75], 14, ['t_birds'], [9, 13], { vol: 0.32, day: 1, dur: 6 });
   em(P('thermae', 8, 20), 5, ['t_splash'], [6, 10], { vol: 0.35 });
-  em([22, 22], 8, ['t_flute'], [10, 16], { vol: 0.28, day: 1, dur: 8 });
+  em([100, 106], 9, ['t_flute'], [10, 16], { vol: 0.28, day: 1, dur: 8 });
+  em([122, 21], 14, ['x_clash', 'w_sword_strike', 'x_shield1', 'x_grunt2', 'e_shout1'], [1.5, 3], { vol: 0.4, day: 1 });
+  em([174, 123], 14, ['t_hammer', 'b_smith', 'n_chop1'], [2.5, 4.5], { vol: 0.4, day: 1, dur: 2 });
+  em([174, 174], 16, ['t_crowdlaugh', 'x_applause', 'm_clap'], [9, 16], { vol: 0.35, day: 1, dur: 4 });
+  em([67, 166], 8, ['t_bucket', 't_splash', 't_laff1'], [6, 11], { vol: 0.4 });
   for (const p of A.pois.filter(q => q.type === 'cityOut' || q.type === 'cart')) em([p.x, p.y], 6, ['t_horse', 't_neigh', 'a_donkey', 'm_horse_run'], [10, 18], { vol: 0.38, dur: 2.5 });
   if (c === 1) {
-    em([38, 16], 9, ['a_goat', 't_cowbell1', 't_cowbell2', 'a_goat', 't_cowbell1'], [2.5, 5], { vol: 0.42 });
-    em(P('flavor', 46, 36), 9, ['t_ripples'], [11, 12.5], { vol: 0.4, dur: 6 });
-    em([46, 36], 6, ['t_splash', 'a_frog'], [5, 9], { vol: 0.35 });
-    em([20, 47], 9, ['a_chicken', 'a_rooster', 'a_chicken'], [7, 13], { vol: 0.4, day: 1 });
-    em([40, 36], 9, ['t_clogs'], [12, 20], { vol: 0.3, day: 1, dur: 4 });
+    em([172, 75], 14, ['a_goat', 't_cowbell1', 't_cowbell2', 'a_goat', 't_cowbell1'], [2.5, 5], { vol: 0.42 });
+    em([194, 130], 9, ['t_ripples'], [11, 12.5], { vol: 0.4, dur: 6 });
+    em([194, 60], 8, ['t_splash', 'a_frog'], [5, 9], { vol: 0.35 });
+    em([60, 180], 14, ['a_chicken', 'a_rooster', 'a_chicken'], [7, 13], { vol: 0.4, day: 1 });
+    em([150, 120], 12, ['t_clogs'], [12, 20], { vol: 0.3, day: 1, dur: 4 });
   }
-  if (c === 4) em([25, 41], 12, ['a_gull', 'a_shipbell'], [6, 11], { vol: 0.4 });
+  if (c === 4) em([100, 168], 30, ['a_gull', 'a_shipbell'], [6, 11], { vol: 0.4 });
   A.emit = E;
 }
 function emitTick(sc, dt) {
@@ -3548,7 +3741,7 @@ function walkerTick(sc, dt) {
 function PinMenu(sc) {
   const A = sc.area; A.pins = A.pins || [];
   return Menu('ปักหมุด', () => [
-    { label: 'ปักหมุดตรงที่ยืนอยู่', desc: 'ปักได้ 3 หมุดในแผนที่นี้ หมุดเก่าสุดจะถูกแทนที่', onSelect: () => { const z = zoneAt(A, G.pos.x, G.pos.y), n = 'หมุดที่ ' + (A.pins.length >= 3 ? 1 : A.pins.length + 1) + (z ? ' ใน' + z.n : ''); if (A.pins.length >= 3) A.pins.shift(); A.pins.push({ x: G.pos.x, y: G.pos.y, n }); A.pins.forEach((q, i) => q.n = q.n.replace(/^หมุดที่ \d/, 'หมุดที่ ' + (i + 1))); AudioSys.ui.select(); say('ปัก' + A.pins[A.pins.length - 1].n + ' แล้ว'); } },
+    { label: 'ปักหมุดตรงที่ยืนอยู่', desc: 'ปักได้ 5 หมุดในแผนที่นี้ หมุดเก่าสุดจะถูกแทนที่', onSelect: () => { const z = zoneAt(A, G.pos.x, G.pos.y), n = 'หมุดที่ ' + (A.pins.length >= 5 ? 1 : A.pins.length + 1) + (z ? ' ใน' + z.n : ''); if (A.pins.length >= 5) A.pins.shift(); A.pins.push({ x: G.pos.x, y: G.pos.y, n }); A.pins.forEach((q, i) => q.n = q.n.replace(/^หมุดที่ \d/, 'หมุดที่ ' + (i + 1))); AudioSys.ui.select(); say('ปัก' + A.pins[A.pins.length - 1].n + ' แล้ว'); } },
     ...A.pins.map(q => ({ label: q.n, value: () => cheb(q.x - G.pos.x, q.y - G.pos.y) + ' ก้าว', desc: 'เลือกเพื่อให้เกมพาเดินไปที่หมุดนี้', onSelect: () => { Game.pop(true); sc.walkTo(q.x, q.y, q.n); } })),
   ], { intro: 'ปักหมุดไว้กลับมาจุดเดิมได้ หมุดใช้ได้จนกว่าจะออกจากแผนที่นี้' });
 }
@@ -3556,11 +3749,12 @@ function PinMenu(sc) {
 function mapInfo(A) {
   const { x, y } = G.pos, dir8 = (dx, dy) => { if (Math.abs(dx) < A.w / 8 && Math.abs(dy) < A.h / 8) return 'ตรงกลาง'; const a = Math.atan2(dx, -dy); return 'ทิศ' + COMPASS[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8]; };
   const cx = (A.w - 1) / 2, cy = (A.h - 1) / 2;
-  const named = [...new Map(A.zones.filter(z => z.x0 >= 0 && z.x1 - z.x0 < A.w).map(z => [z.n, z])).values()].slice(0, 8);
+  const named = [...new Map(A.zones.filter(z => z.x0 >= 0 && z.x1 - z.x0 < A.w).map(z => [z.n, z])).values()].slice(0, 16);
   const zt = named.map(z => z.n + ' อยู่' + dir8((z.x0 + z.x1) / 2 - cx, (z.y0 + z.y1) / 2 - cy)).join(', ');
   const ex = A.pois.filter(p => ['cityOut', 'cityIn', 'cart', 'exit', 'gateForest', 'gateMine', 'gateA3', 'subVia', 'viaEnd', 'stairs', 'caveExit'].includes(p.type)).map(p => p.n + ' ' + dir8(p.x - cx, p.y - cy)).join(', ');
   const me = dir8(x - cx, y - cy);
-  return `${A.n} กว้าง ${A.w} ยาว ${A.h} ช่อง. ${zt ? 'ย่านและเขต: ' + zt + '. ' : ''}${ex ? 'ทางเข้าออก: ' + ex + '. ' : ''}คุณอยู่${me === 'ตรงกลาง' ? 'ตรงกลาง' : 'ทาง' + me.slice(3)}ของแผนที่`;
+  const dc = cheb(x - Math.round(cx), y - Math.round(cy));
+  return `${A.n} กว้าง ${A.w} ยาว ${A.h} ช่อง. พิกัดของคุณ: ห่างขอบตะวันตก ${x} ก้าว ห่างขอบเหนือ ${y} ก้าว ห่างจากกลางแผนที่ ${dc} ก้าว. ${zt ? 'ย่านและเขต: ' + zt + '. ' : ''}${ex ? 'ทางเข้าออก: ' + ex + '. ' : ''}คุณอยู่${me === 'ตรงกลาง' ? 'ตรงกลาง' : 'ทาง' + me.slice(3)}ของแผนที่`;
 }
 
 // ===================== การต่อสู้ด้วยเสียง =====================
@@ -4013,7 +4207,7 @@ function openTemple() {
       } },
     { label: 'ซื้อน้ำศักดิ์สิทธิ์', value: () => `${buyPrice(30 * p.city)} เหรียญ มี ${p.items.aqua || 0}`, desc: ITEM_D.aqua, onSelect: () => { if (pay(buyPrice(30 * p.city))) { p.items.aqua = (p.items.aqua || 0) + 1; say('ได้น้ำศักดิ์สิทธิ์'); } } },
     ...(p.city === 6 ? [{ label: 'ซื้อกระดิ่งทินทินนาบูลุม', value: () => `${buyPrice(350)} เหรียญ มี ${p.items.tinni || 0}`, desc: ITEM_D.tinni, onSelect: () => { if (pay(buyPrice(350))) { p.items.tinni = (p.items.tinni || 0) + 1; say('ได้กระดิ่งทินทินนาบูลุม'); } } }] : []),
-    ...(p.city === 3 && p.flags.cata ? [{ label: 'ลงสุสานใต้ดิน คาตาคุมไบ', desc: 'ดันเจี้ยนลับ 20 ชั้น', onSelect: () => cataMenu() }] : []),
+    ...(p.city === 3 && p.flags.cata ? [{ label: 'ลงสุสานใต้ดิน คาตาคุมไบ', desc: 'ดันเจี้ยนลับ 10 ชั้น', onSelect: () => cataMenu() }] : []),
     { label: 'วิญญาณที่ช่วยไว้', value: () => p.souls.length + ' จาก 8 ดวง', onSelect: () => say(`คุณช่วยวิญญาณที่ถูกลืมแล้ว ${p.souls.length} จาก 7 ดวง ` + (p.souls.length >= 5 ? 'มากพอสำหรับตอนจบที่ดีที่สุด' : 'ต้องช่วยอย่างน้อย 5 ดวงเพื่อตอนจบที่ดีที่สุด') + ' ช่วยครบ 8 ดวงและปราบเซอร์เบอรัส จะได้ฟังตอนจบลับ') },
   ]));
 }
@@ -4223,7 +4417,9 @@ function MainMenu(sc) {
   ]);
 }
 function GotoMenu(sc) {
-  return Menu('เดินไปที่', sc.area.pois.filter(p => !p.hidden && p.type !== 'secret').map(p => ({ label: p.n, value: () => cheb(p.x - G.pos.x, p.y - G.pos.y) + ' ก้าว', onSelect: () => { Game.popTo('area'); sc.walkTo(p.x, p.y, p.n); } })));
+  const { x, y } = G.pos, cnt = {}, many = ['herb', 'tree', 'chest', 'nest', 'grape', 'citizen', 'flavor', 'house'];
+  const list = sc.area.pois.filter(p => !p.hidden && p.type !== 'secret' && p.type !== 'stairsUp').sort((a, b) => cheb(a.x - x, a.y - y) - cheb(b.x - x, b.y - y)).filter(p => !many.includes(p.type) || (cnt[p.type + p.n] = (cnt[p.type + p.n] || 0) + 1) <= (p.type === 'flavor' ? 1 : 3));
+  return Menu('เดินอัตโนมัติไปที่', list.map(p => ({ label: p.n, value: () => cheb(p.x - G.pos.x, p.y - G.pos.y) + ' ก้าว', onSelect: () => { Game.popTo('area'); sc.walkTo(p.x, p.y, p.n); } })));
 }
 function charPages() {
   const p = G.p, st = S(), w = WEAPONS[p.weapon];
@@ -4356,8 +4552,8 @@ const HELP_PAGES = [
   'เกมนี้เล่นด้วยหูและมือ ใส่หูฟังสเตอริโอเพื่อฟังทิศทางของเสียง. มีสองโหมด โหมดท่าทางใช้การปัดและแตะทั่วจอ ต้องปิด TalkBack หรือ VoiceOver ก่อน. โหมดปุ่มใช้ปุ่มบนหน้าจอ ใช้ร่วมกับโปรแกรมอ่านหน้าจอได้. แตะสี่นิ้วเพื่อสลับโหมดได้ทุกเมื่อ',
   'การเดินสี่ทิศ (ค่าเริ่มต้น): ปัดขึ้นไปทิศเหนือ ปัดลงไปทิศใต้ ปัดขวาไปทิศตะวันออก ปัดซ้ายไปทิศตะวันตก ไม่ต้องหันตัว. ปัดทแยงเพื่อเดินทแยง เช่น ปัดขึ้นไปทางขวาคือทิศตะวันออกเฉียงเหนือ บนคอมพิวเตอร์ใช้ปุ่มตัวเลข 7 9 1 3 หรือ Home Page Up End Page Down. ปัดสามนิ้วไปทิศไหนเพื่อเดินต่อเนื่องไปทิศนั้น หรือกด Shift กับลูกศร. วาดวงกลมเพื่อเลือกสถานที่ให้เกมเดินไปให้. โต้ตอบได้โดยไม่ต้องหันหน้าเข้าหา เกมหาสิ่งที่อยู่ติดตัวให้เอง ถ้ามีหลายอย่างจะถามว่าจะเลือกอันไหน. ในเหมืองให้เดินไปชนผนังด้านที่อยากเคาะก่อน แล้วแตะหนึ่งครั้งเพื่อเคาะ แตะสองครั้งเพื่อขุด. เข็มทิศเสียงจะบอกทางเป็นทิศให้เดินตาม. มี 3 รูปแบบให้เลือกที่ ตั้งค่า แล้วเลือก รูปแบบการเดิน: หันตามทางที่เดิน, ยึดทิศเหนือ หรือหันตัวแบบเดิม. ฝึกฟังทิศได้ที่ ห้องฝึกฟัง แล้วเลือก ด่านฝึก ฟังเสียงแล้วบอกทิศ',
   'การสำรวจ: ปัดขึ้นเพื่อเดินหน้า ปัดลงเพื่อถอยหลัง ปัดซ้ายหรือขวาเพื่อหันทีละ 45 องศา. แตะหนึ่งครั้งเพื่อฟังรอบตัว แตะสองครั้งเพื่อโต้ตอบ คุย เก็บของ เข้าร้าน. แตะค้างหรือแตะสามนิ้วเพื่อเปิดเมนูหลัก. แตะสองนิ้วเพื่อฟังสถานะ. ปัดสองนิ้วขึ้นเพื่อใช้เข็มทิศเสียง ชี้ทางไปเป้าหมายภารกิจ. ปัดสองนิ้วลงเพื่อฟังข้อความล่าสุดซ้ำ',
-  'แผนที่ใหญ่: เมืองทุกเมืองกว้าง 51 ช่อง ใช้ผังโรมัน ถนนคาร์โดวิ่งเหนือใต้ ถนนเดคูมานุสวิ่งตะวันออกตะวันตก ตัดกันที่ฟอรุมกลางเมืองซึ่งมีน้ำพุ. เมืองมี 8 ย่าน คือ ย่านคนรวย ย่านวิหาร ย่านทหาร ย่านบ้านพัก ย่านตลาด ย่านคนจน ย่านช่างฝีมือ และย่านโรงละคร. ในเมืองมีห้องสมุด ลานฝึกทหารที่ฝึกได้ไม่เสียเลือด ตลาดนัดที่เปลี่ยนสินค้าทุกวัน บ่อน้ำสาธารณะ และชาวเมืองที่เดินไปมา คุยได้ บางคนฝากของไปส่งแลกค่าแรง. ออกประตูเมืองจะถึงชานเมือง ซึ่งมีไร่นา สุสานริมถนน ท่อส่งน้ำ หมู่บ้านเล็ก และทางไปป่า เหมือง พื้นที่ที่ 3 และทางหลวงโรมัน. ป่ากว้าง 61 ช่อง มีลำธาร 2 สาย ทะเลสาบ ค่ายพรานป่า ศาลเจ้า ต้นไม้ยักษ์ที่ปีนแล้วได้ยินไกลขึ้น และถ้ำ. เหมืองกว้าง 47 ช่อง 3 ชั้น ชั้นสองมีแม่น้ำใต้ดิน ชั้นสามมีหินถล่ม. จุดพักใช้ฟื้นเลือด บันทึกเกม และเป็นที่ฟื้นเมื่อหมดสติ. มอนสเตอร์จะเกิดใหม่เรื่อย ๆ ระหว่างที่คุณอยู่ในพื้นที่. กด L หรือเลือก ฟังแผนที่ ในเมนูหลัก เพื่อฟังผังและตำแหน่งของคุณ. กด V หรือเลือก ปักหมุด เพื่อจำจุดแล้วให้เกมพากลับ. ปัดสามนิ้วหรือกด Shift กับลูกศรเพื่อเดินต่อเนื่อง วาดวงกลมหรือกด N เพื่อนำทางอัตโนมัติ',
-  'ในเมือง: น้ำพุอยู่กลางเมือง ประตูไปพื้นที่ที่ 3 อยู่ใต้โรงเตี๊ยมหนึ่งก้าว โรงอาบน้ำอยู่ระหว่างวิหารกับประตูเหมือง ชาวเมืองยืนกระจายอยู่หลายจุด ใช้คำสั่งเดินไปที่ในเมนูหลักได้. น้ำพุอยู่กลางเมือง วิหารอยู่เหนือ โรงเตี๊ยมอยู่ใต้ ช่างตีเหล็กอยู่ตะวันออก ร้านยาอยู่ตะวันตก ผู้นำเมืองยืนอยู่เหนือน้ำพุหนึ่งก้าว ประตูป่าอยู่มุมตะวันตกเฉียงเหนือ ประตูเหมืองอยู่มุมตะวันออกเฉียงเหนือ ลานเกวียนอยู่มุมตะวันตกเฉียงใต้. ทุกเมืองมีผังเหมือนกัน และเมนูหลักมีคำสั่งเดินไปที่ เพื่อเดินอัตโนมัติ',
+  'แผนที่ใหญ่: ทุกแผนที่ในเกมกว้าง 200 ยาว 200 ช่องเท่ากันหมด กลางแผนที่อยู่ที่ช่อง 100 100 ทางเข้าออกอยู่กลางขอบแต่ละด้าน. เมืองใช้ผังโรมัน ถนนคาร์โดวิ่งเหนือใต้ ถนนเดคูมานุสวิ่งตะวันออกตะวันตก ตัดกันที่ฟอรุมกลางเมืองซึ่งมีน้ำพุ มีถนนรองทุก 20 ก้าวเป็นตาราง. เมืองมี 16 ย่าน เช่น ย่านวิลล่าคนรวย ย่านวิหาร ย่านทหาร ย่านตลาด ย่านช่างฝีมือ ย่านคนจน ย่านโรงละคร และย่านสนามกีฬา. ชาวเมือง 30 คนเดินไปมา คุยได้ บางคนฝากของไปส่งแลกค่าแรง. ออกประตูเมืองจะถึงชานเมือง ซึ่งเมืองอยู่ตรงกลาง รอบ ๆ มีแม่น้ำ ไร่นา ทุ่งเลี้ยงแกะ สุสานริมถนน ท่อส่งน้ำ สวนมะกอก หมู่บ้าน และทางไปป่า เหมือง พื้นที่ที่ 3 และทางหลวงโรมัน. ป่ามีลำธาร 3 สาย ทะเลสาบ 2 แห่ง ค่ายพราน 3 จุด ศาลเจ้า ต้นไม้ยักษ์ และถ้ำ 2 ทาง. เหมืองมี 3 ชั้น มีปล่องหลักเหนือใต้และอุโมงค์ระดับทุก 20 ก้าว ทุกชั้นมีกระท่อมพัก. สุสานใต้ดินมี 10 ชั้น. จุดพักใช้ฟื้นเลือด บันทึกเกม และเป็นที่ฟื้นเมื่อหมดสติ. มอนสเตอร์อยู่รอบตัวคุณราว 30 ถึง 40 ตัวเสมอ ไม่มีวันหมด ตัวที่ถูกฆ่าจะเกิดใหม่ทดแทน. ที่ทางแยกใหญ่มีป้ายบอกทาง. กด L หรือเลือก ฟังแผนที่ เพื่อฟังผังและพิกัดของคุณ. กด V หรือเลือก ปักหมุด ปักได้ 5 หมุด. ปัดสามนิ้วหรือกด Shift กับลูกศรเพื่อวิ่งต่อเนื่อง ซึ่งเร็วเป็นสองเท่าของเดิน. วาดวงกลมหรือกด N หรือเลือก เดินไปที่ ในเมนูหลัก เพื่อเดินอัตโนมัติไปยังสถานที่ เกมจะหยุดเองเมื่อได้ยินศัตรูใกล้',
+  'ในเมือง: น้ำพุอยู่กลางเมือง ร้านค้าหลักทุกร้านอยู่ไม่เกิน 30 ก้าวจากน้ำพุ. ผู้นำเมืองอยู่เหนือน้ำพุ 12 ก้าว. วิหารอยู่ตะวันตกเฉียงเหนือ ห้องสมุดและโรงอาบน้ำอยู่ใกล้วิหาร. ลานฝึกทหารและโรงเตี๊ยมอยู่ตะวันออกเฉียงเหนือ. ร้านยาอยู่ตะวันตกเฉียงใต้ ตลาดนัดและบ่อน้ำอยู่ทางใต้ ช่างตีเหล็กอยู่ตะวันออกเฉียงใต้. ประตูเมืองอยู่กลางกำแพงทั้งสี่ด้าน. ทุกเมืองมีผังเหมือนกัน',
   COMBAT_HELP,
   'ในเหมือง: หันหน้าเข้าหาผนังแล้วแตะหนึ่งครั้งเพื่อเคาะ เสียงทึบคือหินธรรมดา เสียงกังวานคือมีแร่ เสียงก้องใสคือแร่หายาก. แตะสองครั้งเพื่อขุด แล้วแตะตามจังหวะเสียงป๊อก. ถ้าได้ยินเสียงหินร่วง ให้รีบเดินหนี',
   'ถ้าเสียงเงียบหลังปิดหน้าจอหรือสลับแอป: แตะหน้าจอหนึ่งครั้ง เกมจะปลุกเสียงให้เอง. ถ้ายังเงียบ ใช้สามนิ้วแตะค้างไว้ 1 วินาทีแล้วปล่อย หรือไปที่ ตั้งค่า แล้วเลือก รีเซ็ตระบบเสียง. ถ้าปิดจอระหว่างต่อสู้ เกมจะหยุดชั่วคราวให้อัตโนมัติ และถ้าปิดจอนอกการต่อสู้ เกมจะบันทึกให้.',
