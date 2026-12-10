@@ -1673,7 +1673,7 @@ function AreaScene(A) {
     exit() { AudioSys.stopMusic(); },
     arrive() {
       let t = A.n + '. ';
-      const trKey = 'tr_' + A.kind + '_' + A.c, tr = A.kind === 'via' ? null : A.kind === 'town' ? CITIES[A.c].tr : A.kind === 'forest' ? CITIES[A.c].forest.tr : A.kind === 'mine' ? CITIES[A.c].mine.tr : A.kind === 'a3' ? AREA3[A.c].tr : 'สุสานใต้ดินของจักรวรรดิ';
+      const trKey = 'tr_' + A.kind + '_' + A.c, tr = A.kind === 'via' || A.kind === 'dun' ? null : A.kind === 'town' ? CITIES[A.c].tr : A.kind === 'forest' ? CITIES[A.c].forest.tr : A.kind === 'mine' ? CITIES[A.c].mine.tr : A.kind === 'a3' ? AREA3[A.c].tr : 'สุสานใต้ดินของจักรวรรดิ';
       if (tr && !G.p.flags[trKey]) { G.p.flags[trKey] = 1; t += 'แปลว่า' + tr + '. '; }
       if (outdoor(A)) t += (isNight() ? 'ตอนนี้เป็นเวลากลางคืน. ' : '') + (A.rain ? 'ฝนกำลังตก. ' : '');
       if (A.kind === 'a3' || A.kind === 'cata') { t += (CFG.verbose && AREA3[A.c] && A.kind === 'a3' ? AREA3[A.c].d + '. ' : '') + (A.kind === 'cata' ? 'เข็มทิศใช้ไม่ได้ที่นี่ ฟังเสียงลมจากช่องทางลง. ' : '') + this.whereText(); say(t); return; }
@@ -2095,7 +2095,7 @@ function startBoss(c) {
         const pages = [...bt.post, `${txt} ${rw}`, `ได้รับ${SHARDS[c].n}: ${SHARDS[c].d}`]; setTimeout(() => AudioSys.sample('x_brightpad', { vol: 0.8 }), 2500);
         if (c === 7) {
           p.flags.final = 1; saveGame(true);
-          const end = (p.souls.length >= 5 ? ENDINGS.good : ENDINGS.normal).concat(secretEndingReady() ? ENDINGS.secret : []);
+          const end = ((p.power || 0) > (p.honor || 0) && (p.power || 0) >= 3 ? ENDING_POWER : p.souls.length >= 5 ? ENDINGS.good : ENDINGS.normal).concat(secretEndingReady() ? ENDINGS.secret : []);
           AudioSys.music(null, 196, 900, secretEndingReady() ? 'px_will' : 'mx_ceremony'); Game.push(Story([...pages, ...end], () => goTown(7)));
         } else Game.push(Story(pages, () => goTown(c)));
       },
@@ -2994,7 +2994,7 @@ function popTick(sc, dt) {
     if (P.ok && !P.ok(ex, ey)) continue;
     if (A.pois.some(p => cheb(p.x - ex, p.y - ey) <= (POP_SAFE.includes(p.type) ? 5 : 0))) continue;
     if (A.enemies.some(e => e.x === ex && e.y === ey)) continue;
-    const e = want.length && Math.random() < 0.15 ? U.pick(want) : U.pick(list), elite = A.kind !== 'via' && !ENEMIES[e].boss && Math.random() < 0.08;
+    const e = want.length && Math.random() < 0.15 ? U.pick(want) : U.pick(list), elite = A.kind !== 'via' && !ENEMIES[e].boss && Math.random() < (A.eliteP || 0.08);
     A.enemies.push({ e, lv: P.lvFn(e, ex, ey) + (elite ? 3 : 0), elite, x: ex, y: ey, t: U.rnd(1, 3), aggro: false, pop: 1 });
     need--;
   }
@@ -3761,7 +3761,7 @@ function CombatScene(list, opts = {}) {
     seal: 0, autoT: 1.2, skT: 2, manualOnly: !!(opts.boss || opts.trial || opts.arena || opts.tutorial || list.some(x => x.boss)), get autoFight() { return !this.manualOnly && !!this._af; }, set autoFight(v) { this._af = v; }, _af: !!(opts.auto || G.autoFight), usedAuto: false,
     tell(t) { if (!this.autoFight) say(t); },
     alive() { return this.en.filter(e => e.hp > 0); },
-    target() { const a = this.alive(); return a.find(e => Math.abs(e.angle) < 0.01) || a[0]; },
+    target() { if (this._tgt && this._tgt.hp > 0) return this._tgt; const a = this.alive(); return a.find(e => Math.abs(e.angle) < 0.01) || a[0]; },
     describe() { return this.alive().map(e => `${e.elite ? 'หัวหน้าฝูง' : ''}${e.D.n} ${relName(e.angle)}`).join(', '); },
     enter() {
       if (this.autoFight) this.usedAuto = true;
@@ -3775,6 +3775,7 @@ function CombatScene(list, opts = {}) {
       say((opts.intro ? opts.intro + ' ' : 'การต่อสู้! ') + this.describe() + dangerText(this.alive()));
       if (list.some(x => x.e === 'voiceless')) AudioSys.sample('necro_intro', { vol: 0.9 });
       if (hasPower('timestop')) { this.buffs.timestop = 6; AudioSys.freeze({}); }
+      if (this.onEnterX) this.onEnterX();
       this.en.forEach((e, i) => setTimeout(() => AudioSys.voice(e.D.arch, e.D.p, 'idle', { id: e.id, rate: e.elite ? 0.82 : undefined, angle: e.angle, dist: 1, weapon: P.weapon }), 300 + i * 400));
     },
     resume() { },
@@ -3872,7 +3873,7 @@ function CombatScene(list, opts = {}) {
       let dmg = e.atk * ({ lunge: 1, heavy: 1.4, swift: 0.8, net: 0.7, under: 1.3 }[e.type] || 1) * mult * DIFF[CFG.diff].dmg * gapFx(e).hurt * U.rnd(0.9, 1.1) * (100 / (100 + st.def));
       if (ar.lungeRed && e.type === 'lunge') dmg *= 1 - ar.lungeRed; if (ar.heavyRed && e.type === 'heavy') dmg *= 1 - ar.heavyRed;
       if (e.D.el === 'fire' && buffOn('oleum')) dmg *= 0.6; if (e.D.mech === 'shove' && e.type === 'lunge') { dmg *= 1.6; msg = 'ถูกผลักเกือบตกสะพาน! ' + msg; }
-      if (hasPower('stoneskin')) dmg *= 0.85; if (ar.red) dmg *= 1 - ar.red; if (this.buffs.rage) dmg *= 0.7; if (e.D.el && ar.res === e.D.el) dmg *= 0.7;
+      if (hasPower('stoneskin')) dmg *= 0.85; if (this.buffs.iron) dmg *= 0.5; if (this.comps && this.comps.some(c => c.cls === 'legio')) dmg *= 0.85; if (this.turn) dmg *= 0.38; if (ar.red) dmg *= 1 - ar.red; if (this.buffs.rage) dmg *= 0.7; if (e.D.el && ar.res === e.D.el) dmg *= 0.7;
       dmg = Math.max(1, Math.round(dmg * 0.75)); P.hp -= opts.practice ? 0 : dmg; if (!this.lowWarned && P.hp > 0 && P.hp < S().maxHp * 0.3) { this.lowWarned = true; setTimeout(() => AudioSys.sample('n_crit_ev', { vol: 0.6 }), 500); }
       AudioSys.strike({ angle: e.angle, dist: 0.5 }); if (e.type === 'heavy') AudioSys.sample('x_pound', { angle: e.angle, dist: 0.5, vol: 0.7 }); AudioSys.playerHurt(); Haptic.hurt();
       P.armorDur = Math.max(0, P.armorDur - 1);
@@ -3911,19 +3912,19 @@ function CombatScene(list, opts = {}) {
     },
     hit(e, mult, o = {}) {
       if (e.hp <= 0 || this.over) return;
-      const mb = MECH.block(this, e, o); if (mb) { if (!this.token) say(mb); else AudioSys.ui.error(); return; }
+      const mb = o.turn || o.comp ? null : MECH.block(this, e, o); if (mb) { if (!this.token) say(mb); else AudioSys.ui.error(); return; }
       const st = S(); let atk = st.atk;
       if (this.buffs.garum) atk *= 1.2;
       if (this.buffs.gladi && !o.skill) { mult *= 1.3; delete this.buffs.gladi; }
       if (hasPower('fearless') && P.hp < st.maxHp * 0.2) atk *= 1.4;
-      if (this.buffs.rage) mult *= 2;
+      if (this.buffs.rage) mult *= 2; if (this.buffs.bless) mult *= 1.25;
       if (this.buffs.shadowStrike && !o.skill) { mult *= 2; delete this.buffs.shadowStrike; }
       if (o.skill) mult *= 1 + st.s.MND * 0.02;
       let crit = Math.random() * 100 < st.crit;
       if (P.weapon === 'dagger' && !o.skill) { this.chain++; if (this.chain >= 6) { crit = true; this.chain = 0; } }
       let dmg = Math.max(1, Math.round(atk * mult * gapFx(e).deal * (100 / (100 + (e.defBroken ? 0 : e.def))) * U.rnd(0.9, 1.1) * (crit ? 1.8 : 1)));
       e.hp -= dmg; MECH.afterHit(this, e);
-      AudioSys.weapon(P.weapon, crit ? 'crit' : 'hit', { angle: e.angle });
+      AudioSys.weapon(o.weapon || P.weapon, crit ? 'crit' : 'hit', { angle: o.angle ?? e.angle });
       setTimeout(() => AudioSys.voice(e.D.arch, e.D.p, 'hurt', { id: e.id, rate: e.elite ? 0.82 : undefined, angle: e.angle, dist: 1, weapon: P.weapon }), 120);
       crit ? Haptic.crit() : Haptic.ok();
       this.ult = Math.min(100, this.ult + (o.skill ? 3 : 7)); this.checkUlt(); if (!o.skill && !o.heavy) this.addSeal(7);
@@ -4031,6 +4032,7 @@ function CombatScene(list, opts = {}) {
     },
     autoTick(dt) {
       const st = S();
+      if (this.compTick) { this.compTick(dt); if (this.over) return; }
       // ตีอัตโนมัติ
       this.autoT -= dt;
       if (this.autoT <= 0) { this.autoT = st.cd * 1.35; if (this.stagger <= 0 && this.atkCd <= 0) this.attack('light', true); if (this.over) return; }
@@ -4040,7 +4042,8 @@ function CombatScene(list, opts = {}) {
         this.skT = 1;
         const w = WEAPONS[P.weapon], spc = ARMORS[P.armor].spc || 1;
         this.cd1 = (this.cd1 || 0) - 1; this.cd2 = (this.cd2 || 0) - 1;
-        if (P.wlv >= 8 && this.ult >= 100) this.skill(3, true);
+        if (this.autoClass && this.autoClass()) { }
+        else if (P.wlv >= 8 && this.ult >= 100) this.skill(3, true);
         else if (P.wlv >= 4 && this.cd2 <= 0 && P.sp >= w.s2.sp * spc) { this.cd2 = 10; this.skill(2, true); }
         else if (this.cd1 <= 0 && P.sp >= w.s1.sp * spc) { this.cd1 = 6; this.skill(1, true); }
         else if (P.sec && this.secCd <= 0 && (P.sec !== 'firestaff' || P.sp >= 15)) this.secondary(true);
@@ -4087,7 +4090,7 @@ function CombatScene(list, opts = {}) {
       else { say('หนีไม่พ้น!'); const e = this.alive()[0]; if (e && !this.token) e.timer = 0; }
     },
     tick(dt) {
-      if (this.over) return; this.t += dt; if (this.t < 0) return;
+      if (this.over) return; this.t += dt; if (this.turn) return; if (this.t < 0) return;
       const st = S();
       this.atkCd -= dt; this.potCd -= dt; this.stagger -= dt; this.secCd -= dt; if (this.netted > 0) this.netted -= dt; if (this.stone > 0) this.stone -= dt;
       for (const k in this.buffs) { this.buffs[k] -= dt; if (this.buffs[k] <= 0) { delete this.buffs[k]; if (k === 'rage') sayq('พิโรธนักล่าหมดแล้ว'); } }
@@ -4524,6 +4527,7 @@ function SettingsMenu() {
     { label: 'ความดังดนตรี', value: () => Math.round(CFG.music * 100) + '', adjust: d => set('music', U.clamp(Math.round((CFG.music + d * 0.1) * 10) / 10, 0, 1.5)) },
     { label: 'เวลาตอบสนองในการต่อสู้', value: () => CFG.react.toFixed(1) + ' วินาที', desc: 'เวลาที่ให้หลบหรือตั้งรับหลังได้ยินเสียงเตือน', adjust: d => set('react', Math.round(U.clamp(CFG.react + d * 0.1, 0.5, 3) * 10) / 10) },
     { label: 'ระดับความยาก', value: () => DIFF[CFG.diff].name, adjust: d => set('diff', (CFG.diff + d + 3) % 3) },
+    { label: 'รูปแบบการต่อสู้', value: () => CFG.combatMode === 'turn' ? 'ผลัดกันเลือกคำสั่ง' : 'ฟังแล้วหลบ', desc: 'ฟังแล้วหลบ คือแบบเดิม ต้องหลบตามเสียงเตือน. ผลัดกันเลือกคำสั่ง คือถึงตาเราแล้วเลือกคำสั่งจากเมนู ไม่มีจับเวลา', onSelect: () => { set('combatMode', CFG.combatMode === 'turn' ? 'real' : 'turn'); say('รูปแบบการต่อสู้ ' + (CFG.combatMode === 'turn' ? 'ผลัดกันเลือกคำสั่ง' : 'ฟังแล้วหลบ')); } },
     { label: 'ใช้ทักษะและอาวุธรองอัตโนมัติ', value: () => onoff(CFG.autoSkill !== false), onSelect: () => { set('autoSkill', CFG.autoSkill === false); say('ใช้ทักษะอัตโนมัติ ' + onoff(CFG.autoSkill !== false)); } },
     { label: 'ดื่มยาอัตโนมัติ', value: () => CFG.autoPot === false ? 'ปิด' : 'เมื่อเลือดต่ำกว่า ' + Math.round((CFG.autoPotPct || 0.3) * 100) + ' เปอร์เซ็นต์', adjust: d => { const v = [0, 0.2, 0.3, 0.4, 0.5]; let i = CFG.autoPot === false ? 0 : Math.max(1, v.indexOf(CFG.autoPotPct || 0.3)); i = (i + d + v.length) % v.length; if (i === 0) set('autoPot', false); else { set('autoPot', true); set('autoPotPct', v[i]); } } },
     { label: 'โหมดอัตโนมัติ กลับจุดพักเมื่อเลือดต่ำกว่า', value: () => Math.round((CFG.huntRest || 0.35) * 100) + ' เปอร์เซ็นต์', adjust: d => set('huntRest', U.clamp(Math.round(((CFG.huntRest || 0.35) + d * 0.05) * 100) / 100, 0.15, 0.7)) },
@@ -4576,6 +4580,10 @@ const HELP_PAGES = [
   'โหมดอัตโนมัติ: นอกเมือง กด A หรือแตะสองนิ้ว ตัวละครจะเดินหามอนสเตอร์ สู้ เก็บสมุนไพร ตัดไม้ และขุดแร่เอง เลือดต่ำจะดื่มยาหรือกลับไปพักที่จุดพักเอง สรุปผลทุก 1 นาที กดปุ่มใดก็ได้เพื่อหยุด ได้ค่าประสบการณ์ 70 เปอร์เซ็นต์. ในเมือง ไปที่ลานฝึกทหาร เลือก ฝึกต่อเนื่อง ได้ 40 เปอร์เซ็นต์แต่ปลอดภัย. ปิดเกมไปแล้วกลับมา จะได้รางวัลสะสม 30 เปอร์เซ็นต์ สูงสุด 8 ชั่วโมง ตามสิ่งที่ทำล่าสุด. บอส บททดสอบ และมินิเกม ต้องเล่นเอง',
   'แผนที่ใหญ่: ทุกแผนที่ในเกมกว้าง 200 ยาว 200 ช่องเท่ากันหมด กลางแผนที่อยู่ที่ช่อง 100 100 ทางเข้าออกอยู่กลางขอบแต่ละด้าน. เมืองใช้ผังโรมัน ถนนคาร์โดวิ่งเหนือใต้ ถนนเดคูมานุสวิ่งตะวันออกตะวันตก ตัดกันที่ฟอรุมกลางเมืองซึ่งมีน้ำพุ มีถนนรองทุก 20 ก้าวเป็นตาราง. เมืองมี 16 ย่าน เช่น ย่านวิลล่าคนรวย ย่านวิหาร ย่านทหาร ย่านตลาด ย่านช่างฝีมือ ย่านคนจน ย่านโรงละคร และย่านสนามกีฬา. ชาวเมือง 30 คนเดินไปมา คุยได้ บางคนฝากของไปส่งแลกค่าแรง. ออกประตูเมืองจะถึงชานเมือง ซึ่งเมืองอยู่ตรงกลาง รอบ ๆ มีแม่น้ำ ไร่นา ทุ่งเลี้ยงแกะ สุสานริมถนน ท่อส่งน้ำ สวนมะกอก หมู่บ้าน และทางไปป่า เหมือง พื้นที่ที่ 3 และทางหลวงโรมัน. ป่ามีลำธาร 3 สาย ทะเลสาบ 2 แห่ง ค่ายพราน 3 จุด ศาลเจ้า ต้นไม้ยักษ์ และถ้ำ 2 ทาง. เหมืองมี 3 ชั้น มีปล่องหลักเหนือใต้และอุโมงค์ระดับทุก 20 ก้าว ทุกชั้นมีกระท่อมพัก. สุสานใต้ดินมี 10 ชั้น. จุดพักใช้ฟื้นเลือด บันทึกเกม และเป็นที่ฟื้นเมื่อหมดสติ. มอนสเตอร์อยู่รอบตัวคุณราว 30 ถึง 40 ตัวเสมอ ไม่มีวันหมด ตัวที่ถูกฆ่าจะเกิดใหม่ทดแทน. ที่ทางแยกใหญ่มีป้ายบอกทาง. เลือก ฟังแผนที่ ในเมนูหลัก เพื่อฟังผังและพิกัดของคุณ. เลือก ปักหมุด ในเมนูหลัก ปักได้ 5 หมุด. กด N หรือเลือก เดินไปที่ ในเมนูหลัก เพื่อเดินอัตโนมัติไปยังสถานที่ เกมจะหยุดเองเมื่อได้ยินศัตรูใกล้',
   'ในเมือง: น้ำพุอยู่กลางเมือง ร้านค้าหลักทุกร้านอยู่ไม่เกิน 30 ก้าวจากน้ำพุ. ผู้นำเมืองอยู่เหนือน้ำพุ 12 ก้าว. วิหารอยู่ตะวันตกเฉียงเหนือ ห้องสมุดและโรงอาบน้ำอยู่ใกล้วิหาร. ลานฝึกทหารและโรงเตี๊ยมอยู่ตะวันออกเฉียงเหนือ. ร้านยาอยู่ตะวันตกเฉียงใต้ ตลาดนัดและบ่อน้ำอยู่ทางใต้ ช่างตีเหล็กอยู่ตะวันออกเฉียงใต้. ประตูเมืองอยู่กลางกำแพงทั้งสี่ด้าน. ทุกเมืองมีผังเหมือนกัน',
+  'อาชีพ: เลือกได้ 4 อาชีพ คือ เลจิโอนารี นักรบเลือดมากป้องกันสูง, ซาเซอร์ดอส นักบวชรักษาได้, เวเนฟิกุส นักเวทตีแรงด้วยไฟ น้ำแข็ง และพิษ, ซากิตทาริอุส นักธนูคริติคอลสูงหลบเก่ง. แต่ละอาชีพมีทักษะอาชีพ 3 ทักษะ ปลดล็อกที่เลเวล 5 15 และ 30 เกมใช้ให้อัตโนมัติ หรือเลือกเองในเมนูหยุดชั่วคราว. ใช้อาวุธที่เหมาะกับอาชีพได้พลังโจมตีเพิ่ม 10 เปอร์เซ็นต์. เปลี่ยนอาชีพได้ที่วิหาร เสียเงิน',
+  'ต่อสู้แบบผลัดกัน: เปิดได้ใน ตั้งค่า รูปแบบการต่อสู้. ถึงตาคุณ เกมเปิดเมนูให้เลือก โจมตี ทักษะ ป้องกัน ใช้ยา หรือหนี ไม่มีจับเวลา แล้วศัตรูผลัดกันโจมตี ค่าความว่องไวทำให้ได้ตาก่อน. ป้องกันจะโดนเบาลงมากและเติมเกจผนึกพลัง',
+  'เพื่อนร่วมทาง: จ้างที่โรงเตี๊ยม ได้สูงสุด 2 คน อาชีพละคน จ่ายค่าจ้างทุกเช้าในเกม ถ้าเงินไม่พอจะลาออก. เพื่อนสู้เอง ได้ยินเสียงอาวุธจากด้านซ้ายและขวา นักบวชรักษาให้ นักรบช่วยรับแรงกระแทก. มีเพื่อนครบ 2 คน เข้าดันเจี้ยนกลุ่มได้ ปากทางอยู่ริมถนนสายเหนือของชานเมือง ศัตรูแข็งแกร่ง มีบอสเงาและหีบของหายาก',
+  'ทางเลือกและชื่อเสียง: บางเหตุการณ์ให้เลือกทาง ทางมีน้ำใจเพิ่มเกียรติ ทางเห็นแก่ตัวเพิ่มอำนาจ ชาวเมืองจะพูดกับคุณต่างกัน และตอนจบของเกมเปลี่ยนตามว่าเกียรติหรืออำนาจมากกว่า. ลานประลองจัดอันดับอยู่ที่สนามกลาดิเอเตอร์ของเมืองที่ 3 เริ่มอันดับ 1000 ชนะแล้วอันดับขึ้น รับรางวัลได้วันละครั้ง',
   COMBAT_HELP,
   'ในเหมือง: เดินไปชนผนังแล้วแตะหนึ่งครั้งเพื่อเคาะ เสียงทึบคือหินธรรมดา เสียงกังวานคือมีแร่ เสียงก้องใสคือแร่หายาก. แตะสองครั้งเพื่อขุด แล้วแตะตามจังหวะเสียงป๊อก. หรือเปิดโหมดอัตโนมัติให้ขุดเอง. ถ้าได้ยินเสียงหินร่วง ให้รีบเดินหนี',
   'ถ้าเสียงเงียบหลังปิดหน้าจอหรือสลับแอป: แตะหน้าจอหนึ่งครั้ง เกมจะปลุกเสียงให้เอง. ถ้ายังเงียบ ใช้สามนิ้วแตะค้างไว้ 1 วินาทีแล้วปล่อย หรือไปที่ ตั้งค่า แล้วเลือก รีเซ็ตระบบเสียง. ถ้าปิดจอระหว่างต่อสู้ เกมจะหยุดชั่วคราวให้อัตโนมัติ และถ้าปิดจอนอกการต่อสู้ เกมจะบันทึกให้.',
@@ -4947,6 +4955,308 @@ GotoMenu = function (sc) {
   return m;
 };
 
+// ===================== อาชีพ ต่อสู้แบบผลัดกัน ทางเลือกในเนื้อเรื่อง เพื่อนร่วมทาง ลานประลองจัดอันดับ =====================
+// ---------- อาชีพ 4 แบบ ----------
+const CLASSES = {
+  legio: { n: 'เลจิโอนารี (นักรบ)', s: 'นักรบ', d: 'เลือดมาก ป้องกันสูง ตั้งรับเก่ง เหมาะกับดาบ ขวาน และกระบอง', fit: ['sword', 'axe', 'mace'], hp: 1.25, sp: 0.9, def: 15, st: { VIT: 3, STR: 2 }, w: 'sword' },
+  sacer: { n: 'ซาเซอร์ดอส (นักบวช)', s: 'นักบวช', d: 'รักษาตัวเองและเพื่อน ล้างพิษ พลังจิตมาก เหมาะกับกระบองและเคียว', fit: ['mace', 'sickle'], hp: 1.05, sp: 1.3, st: { MND: 3, VIT: 2 }, w: 'mace' },
+  venef: { n: 'เวเนฟิกุส (นักเวท)', s: 'นักเวท', d: 'เวทไฟ น้ำแข็ง และพิษ ตีแรงแต่เลือดน้อย เหมาะกับเคียวและสนับมือ', fit: ['sickle', 'knuckle'], hp: 0.85, sp: 1.4, atk: 1.1, st: { MND: 3, SEN: 2 }, w: 'knuckle' },
+  sagit: { n: 'ซากิตทาริอุส (นักธนู)', s: 'นักธนู', d: 'ยิงจากระยะไกล คริติคอลสูง หลบเก่ง เหมาะกับมีดสั้น', fit: ['dagger'], hp: 0.95, sp: 1, crit: 10, dodge: 8, st: { AGI: 3, SEN: 2 }, w: 'dagger' },
+};
+const CLASS_SK = {
+  legio: [{ lv: 5, n: 'ยืนหยัดโล่', sp: 15, cd: 6, f: sc => { sc.buffs.shield = 6; AudioSys.block(); } },
+    { lv: 15, n: 'ฟันกวาดทหาร', sp: 25, cd: 8, f: sc => sc.alive().forEach(e => sc.hit(e, 1.6, { skill: true })) },
+    { lv: 30, n: 'กำแพงเหล็ก', sp: 40, cd: 14, f: sc => { sc.buffs.iron = 8; AudioSys.sample('x_shield1') || AudioSys.block(); } }],
+  sacer: [{ lv: 5, n: 'ภาวนาฟื้นกาย', sp: 15, cd: 6, f: () => { healHp(S().maxHp * 0.25); AudioSys.ui.heal(); } },
+    { lv: 15, n: 'ชำระพิษ', sp: 25, cd: 9, f: sc => { sc.ppoison = 0; healHp(S().maxHp * 0.15); sc.buffs.bless = 8; AudioSys.ui.heal(); } },
+    { lv: 30, n: 'แสงศักดิ์สิทธิ์', sp: 40, cd: 14, f: sc => { sc.alive().forEach(e => sc.hit(e, 2.2, { skill: true })); healHp(S().maxHp * 0.2); } }],
+  venef: [{ lv: 5, n: 'ลูกไฟ', sp: 15, cd: 5, f: sc => { const T = sc.target(); AudioSys.fireball({ angle: T.angle }); sc.hit(T, 2, { skill: true }); if (T.hp > 0) sc.dot(T, 'burn'); } },
+    { lv: 15, n: 'หอกน้ำแข็ง', sp: 25, cd: 8, f: sc => { const T = sc.target(); AudioSys.freeze({ angle: T.angle }); sc.hit(T, 1.6, { skill: true }); if (T.hp > 0) { T.slow = 5; sc.stunE(T, 1.5); } } },
+    { lv: 30, n: 'หมอกพิษ', sp: 40, cd: 14, f: sc => sc.alive().forEach(e => { sc.dot(e, 'poison', 8); sc.hit(e, 1.2, { skill: true }); }) }],
+  sagit: [{ lv: 5, n: 'ยิงเล็งจุดตาย', sp: 15, cd: 5, f: sc => { AudioSys.sample('x_arrow'); sc.hit(sc.target(), 2.6, { skill: true }); } },
+    { lv: 15, n: 'ยิงสามดอก', sp: 25, cd: 8, f: sc => { for (let i = 0; i < 3; i++) setTimeout(() => { const a = sc.alive(); if (!sc.over && a.length) { AudioSys.sample('x_arrow'); sc.hit(U.pick(a), 0.9, { skill: true }); } }, i * 220); } },
+    { lv: 30, n: 'ฝนลูกธนู', sp: 40, cd: 14, f: sc => sc.alive().forEach(e => { for (let i = 0; i < 5; i++) setTimeout(() => { if (!sc.over && e.hp > 0) sc.hit(e, 0.55, { skill: true, noProc: true }); }, i * 160); }) }],
+};
+const _S = S;
+S = function () {
+  const st = _S(), p = G.p, C = p && CLASSES[p.cls]; if (!C) return st;
+  st.maxHp = Math.round(st.maxHp * C.hp); st.maxSp = Math.round(st.maxSp * C.sp); st.def += C.def || 0;
+  st.crit = Math.min(70, st.crit + (C.crit || 0)); st.dodge = Math.min(45, st.dodge + (C.dodge || 0));
+  st.atk = Math.round(st.atk * (C.atk || 1) * (C.fit.includes(p.weapon) ? 1.1 : 1));
+  return st;
+};
+function classSkills() { const p = G.p; return (CLASS_SK[p.cls] || []).filter(k => p.level >= k.lv); }
+function useClassSkill(sc, i, quiet) {
+  const p = G.p, k = (CLASS_SK[p.cls] || [])[i]; if (!k || sc.over) return false;
+  if (p.level < k.lv) { if (!quiet) sc.deny(k.n + ' ปลดล็อกที่เลเวล ' + k.lv); return false; }
+  sc.ccd = sc.ccd || {}; if (!sc.turn && (sc.ccd[i] || 0) > 0) { if (!quiet) sc.deny(k.n + ' ยังไม่พร้อม'); return false; }
+  if (p.sp < k.sp) { if (!quiet) sc.deny('พลังจิตไม่พอ ต้องใช้ ' + k.sp); return false; }
+  p.sp -= k.sp; sc.ccd[i] = k.cd; if (!quiet) say(k.n + '!'); AudioSys.skill(); k.f(sc); return true;
+}
+function setClass(cls, first) {
+  const p = G.p, C = CLASSES[cls];
+  if (first) for (const [s, v] of Object.entries(C.st)) p.stats[s] = (p.stats[s] || 0) + v;
+  p.cls = cls; clampHp();
+}
+function ClassMenu(onDone, title) {
+  return Menu(title || 'เลือกอาชีพ', Object.keys(CLASSES).map(k => ({ label: CLASSES[k].n, desc: CLASSES[k].d + '. ทักษะอาชีพ: ' + CLASS_SK[k].map(s => s.n + ' เลเวล ' + s.lv).join(', '), value: () => CLASSES[k].d,
+    onSelect: () => { const first = !G.p.cls; setClass(k, first); Game.pop(true); AudioSys.ui.levelup(); onDone && onDone('เป็น' + CLASSES[k].n + ' '); } })),
+    { noBack: true, intro: 'อาชีพมีผลต่อเลือด พลังจิต และทักษะอาชีพ 3 ทักษะ ใช้อาวุธทุกชนิดได้ แต่อาวุธที่เหมาะกับอาชีพได้พลังโจมตีเพิ่ม 10 เปอร์เซ็นต์. แตะหนึ่งครั้งเพื่อฟังรายละเอียด' });
+}
+function stepClass(pre) { Game.push(ClassMenu(t => stepWeapon((pre ? pre + '. ' : '') + t))); }
+
+// ---------- ฉากต่อสู้: ต่อยอด (ผลัดกัน + เพื่อนร่วมทาง + ทักษะอาชีพ) ----------
+const _CombatScene = CombatScene;
+CombatScene = function (list, opts = {}) {
+  const sc = _CombatScene(list, opts), P = G.p;
+  sc.turn = CFG.combatMode === 'turn';
+  sc.ccd = {};
+  sc.comps = opts.practice || opts.noComp ? [] : (P.comp || []).map((c, i) => ({ cls: c.cls, n: c.n, angle: i ? Math.PI / 3 : -Math.PI / 3, t: U.rnd(1, 2.5), healT: 4 }));
+  sc.onEnterX = function () {
+    if (this.comps.length) sayq('เพื่อนร่วมทาง ' + this.comps.map(c => c.n).join(' และ ') + ' พร้อมสู้');
+    if (this.turn) setTimeout(() => this.roundStart(), opts.ambush ? 700 : 2200);
+  };
+  sc.autoClass = function () {
+    const sk = CLASS_SK[P.cls] || []; this.ccd = this.ccd || {};
+    for (const i of [2, 1, 0]) { const k = sk[i]; if (!k || P.level < k.lv || P.sp < k.sp || (this.ccd[i] || 0) > 0) continue; if (P.cls === 'sacer' && i === 0 && P.hp > S().maxHp * 0.6) continue; return useClassSkill(this, i, true); }
+    return false;
+  };
+  const baseTick = sc.autoTick.bind(sc);
+  sc.autoTick = function (dt) { for (const k in this.ccd) this.ccd[k] -= dt; baseTick(dt); };
+  // ---- เพื่อนร่วมทาง ----
+  sc.compAct = function (c) {
+    const a = this.alive(); if (!a.length || this.over) return;
+    const T = a.find(e => Math.abs(e.angle) < 0.01) || a[0], W = { legio: 'sword', sacer: 'mace', venef: 'knuckle', sagit: 'dagger' }[c.cls];
+    if (c.cls === 'sacer' && P.hp < S().maxHp * 0.7) { healHp(S().maxHp * 0.08); AudioSys.ui.heal(); if (!this.autoFight) sayq(c.n + 'รักษาให้'); return; }
+    if (c.cls === 'venef' && Math.random() < 0.3) { AudioSys.fireball({ angle: T.angle }); this.dot(T, 'burn', 3); }
+    this.hit(T, { legio: 0.5, sacer: 0.3, venef: 0.55, sagit: 0.5 }[c.cls] * (this.turn ? 1.6 : 1), { comp: true, skill: true, noProc: true, weapon: W, angle: c.angle });
+  };
+  sc.compTick = function (dt) { for (const c of this.comps) { c.t -= dt; if (c.t <= 0) { c.t = U.rnd(2.2, 3.2); this.compAct(c); if (this.over) return; } } };
+  // ---- ต่อสู้แบบผลัดกัน ----
+  sc.roundStart = function () {
+    if (this.over) return;
+    this.round = (this.round || 0) + 1; this.defending = false; this._tgt = null;
+    for (const k in this.buffs) { this.buffs[k] -= 3; if (this.buffs[k] <= 0) delete this.buffs[k]; }
+    for (const k in this.ccd) this.ccd[k] -= 3;
+    const st = S(); P.sp = Math.min(st.maxSp, P.sp + 3 * (0.8 + st.s.MND * 0.05));
+    if (this.ppoison > 0) { this.ppoison -= 3; P.hp -= Math.max(1, Math.round(st.maxHp * 0.03)); AudioSys.poison({}); if (P.hp <= 0) { this.down(); if (this.over) return; } }
+    for (const e of this.alive()) { for (const d of e.dots) { d.t -= 3; e.hp -= Math.max(1, Math.round(st.atk * (d.type === 'burn' ? 0.3 : 0.25))); } e.dots = e.dots.filter(d => d.t > 0); if (e.stun > 0) e.stun -= 3; if (e.hp <= 0) { this.kill(e); if (this.over) return; } }
+    const me = st.s.AGI + P.level * 0.6 + U.rnd(0, 6);
+    this.order = [{ p: 1, spd: me }, ...this.alive().map(e => ({ e, spd: e.lv * 0.6 + (e.D.atk.includes('swift') ? 4 : 0) + U.rnd(0, 6) }))].sort((a, b) => b.spd - a.spd);
+    this.nextAct();
+  };
+  sc.nextAct = function () {
+    if (this.over) return;
+    const o = this.order.shift();
+    if (!o) { this.comps.forEach((c, i) => setTimeout(() => this.compAct(c), i * 700)); setTimeout(() => this.roundStart(), 400 + this.comps.length * 900); return; }
+    if (o.p) return this.playerTurn();
+    if (o.e.hp <= 0 || o.e.stun > 0) return this.nextAct();
+    this.enemyAct(o.e); if (!this.over) setTimeout(() => this.nextAct(), 1500);
+  };
+  sc.enemyAct = function (e) {
+    const st = S(); e.type = U.pick(e.D.atk);
+    AudioSys.voice(e.D.arch, e.D.p, 'warn', { id: e.id, angle: e.angle, dist: 1, weapon: P.weapon });
+    const verb = { lunge: 'กระโจนใส่', heavy: 'ทุบอย่างแรง', swift: 'จู่โจมเร็ว', net: 'เหวี่ยงตาข่าย', under: 'มุดดินพุ่งใส่' }[e.type] || 'โจมตี';
+    if (this.defending) { this.addSeal(25); if (opts.practice) tpMark('dodge'); AudioSys.block(); this.hurt(e, 0.35, e.D.n + verb + ' คุณป้องกันไว้'); return; }
+    if (Math.random() * 100 < st.dodge) { AudioSys.dodge(0); this.tell(e.D.n + verb + ' แต่คุณหลบได้'); this.addSeal(15); return; }
+    this.hurt(e, 1, e.D.n + verb);
+  };
+  sc.playerTurn = function () {
+    if (this.over) return;
+    if (this.autoFight) { setTimeout(() => this.autoTurn(), 800); return; }
+    const self = this, st = S(), w = WEAPONS[P.weapon], a = this.alive();
+    const pick = (fn) => a.length > 1 ? Game.push(Menu('เลือกเป้าหมาย', a.map(e => ({ label: (e.elite ? 'หัวหน้าฝูง' : '') + e.D.n + ' ' + relName(e.angle), value: () => hpWord(e), onSelect: () => fn(e) })))) : fn(a[0]);
+    const skills = () => [
+      ...classSkills().map((k, i) => ({ label: k.n, value: () => k.sp + ' พลังจิต', disabled: P.sp < k.sp, why: 'พลังจิตไม่พอ', onSelect: () => self.turnDo(() => useClassSkill(self, i)) })),
+      { label: w.s1.n, value: () => Math.round(w.s1.sp * (ARMORS[P.armor].spc || 1)) + ' พลังจิต', onSelect: () => self.turnDo(() => self.skill(1)) },
+      ...(P.wlv >= 4 ? [{ label: w.s2.n, value: () => Math.round(w.s2.sp * (ARMORS[P.armor].spc || 1)) + ' พลังจิต', onSelect: () => self.turnDo(() => self.skill(2)) }] : []),
+      ...(P.wlv >= 8 ? [{ label: w.ult.n, value: () => Math.floor(self.ult) + ' เปอร์เซ็นต์', disabled: self.ult < 100, why: 'พลังสุดยอดยังไม่เต็ม', onSelect: () => self.turnDo(() => self.skill(3)) }] : []),
+      ...(P.sec ? [{ label: SECONDARY[P.sec].n, onSelect: () => self.turnDo(() => { self.secCd = 0; self.secondary(); }) }] : []),
+    ];
+    Game.push(Menu('ตาของคุณ', () => [
+      { label: 'โจมตี', desc: 'ฟันต่อเนื่อง 3 ครั้ง', onSelect: () => pick(e => self.turnDo(() => { self._tgt = e; for (let i = 0; i < 3; i++) setTimeout(() => { if (!self.over && e.hp > 0) { self.atkCd = 0; self.attack('light', true); } }, i * 250); })) },
+      ...(self.seal >= 100 ? [{ label: 'ผนึกพลัง', onSelect: () => pick(e => self.turnDo(() => { self._tgt = e; self.sealStrike(); })) }] : []),
+      { label: 'ทักษะ', onSelect: () => Game.push(Menu('ทักษะ', skills)) },
+      { label: 'ป้องกัน', desc: 'รับการโจมตีเบาลงมาก และเติมเกจผนึกพลัง', onSelect: () => self.turnDo(() => { self.defending = true; say('ตั้งป้องกัน'); }) },
+      { label: 'ใช้ยา', value: () => (P.items.hpPot || 0) + ' ขวด', onSelect: () => Game.push(Menu('ใช้ยา', [
+        { label: 'ยาฟื้นเลือด', value: () => (P.items.hpPot || 0) + ' ขวด', onSelect: () => self.turnDo(() => usePotion('hpPot', true)) },
+        { label: 'ยาพลังจิต', value: () => (P.items.spPot || 0) + ' ขวด', onSelect: () => self.turnDo(() => usePotion('spPot', true)) },
+        { label: 'ยาแก้พิษ', value: () => (P.items.antidote || 0) + ' ขวด', onSelect: () => self.turnDo(() => { if (usePotion('antidote', true)) self.ppoison = 0; }) }])) },
+      { label: 'ฟังสถานการณ์', onSelect: () => self.info() },
+      ...(self.manualOnly ? [] : [{ label: 'สู้อัตโนมัติ', onSelect: () => { self.autoFight = true; self.usedAuto = true; Game.popTo('combat'); say('สู้อัตโนมัติ เปิด'); self.autoTurn(); } }]),
+      ...(opts.noFlee || opts.boss ? [] : [{ label: 'หนี', onSelect: () => self.turnDo(() => self.flee()) }]),
+    ], { noBack: true, intro: `ตาของคุณ. เลือด ${Math.round(P.hp)} จาก ${st.maxHp}. พลังจิต ${Math.round(P.sp)}. เกจผนึกพลัง ${Math.floor(this.seal)} เปอร์เซ็นต์. ศัตรู: ` + a.map(e => `${e.D.n} ${hpWord(e)}`).join(', ') }));
+  };
+  sc.turnDo = function (fn) {
+    Game.popTo('combat'); fn(); if (this.over) return;
+    setTimeout(() => this.nextAct(), 1300);
+  };
+  sc.autoTurn = function () {
+    if (this.over) return; const st = S();
+    if (P.hp < st.maxHp * 0.35 && (P.items.hpPot || 0) > 0) usePotion('hpPot', true);
+    else if (this.seal >= 100) this.sealStrike();
+    else if (!this.autoClass()) { const w = WEAPONS[P.weapon]; if (P.sp >= w.s1.sp * (ARMORS[P.armor].spc || 1) && Math.random() < 0.4) this.skill(1, true); else { for (let i = 0; i < 3; i++) setTimeout(() => { if (!this.over) { this.atkCd = 0; this.attack('light', true); } }, i * 250); } }
+    if (!this.over) setTimeout(() => this.nextAct(), 900);
+  };
+  // เมนูหยุดชั่วคราว: เพิ่มทักษะอาชีพ
+  const basePause = sc.pause.bind(sc);
+  sc.pause = function () { basePause(); const m = Game.top(), b = m.list.bind(m); m.list = () => { const l = b(); l.splice(7, 0, ...classSkills().map((k, i) => ({ label: 'ทักษะอาชีพ ' + k.n, value: () => k.sp + ' พลังจิต', onSelect: () => { Game.pop(true); useClassSkill(sc, i); } }))); return l; }; };
+  return sc;
+};
+Game.popTo = Game.popTo || function (kind) { while (this.stack.length > 1 && this.top().kind !== kind) this.stack.pop(); this.render(); };
+
+// ---------- ทางเลือกในเนื้อเรื่อง ----------
+const ENDING_POWER = ['หัวใจแห่งเสียงเต้นอีกครั้ง แต่ผู้คนทั้งแปดดินแดนจดจำเจ้าในฐานะผู้ที่แข็งแกร่งที่สุด ไม่ใช่ผู้ที่เมตตาที่สุด', 'เจ้าขึ้นนั่งบนบัลลังก์หินของนครแรกเริ่ม ทุกเมืองส่งบรรณาการมาให้ เสียงสรรเสริญดังก้องแต่แฝงด้วยความยำเกรง', 'ในคืนที่เงียบที่สุด เจ้าได้ยินเสียงของตัวเองดังกว่าเสียงใดในโลก และสงสัยว่ามันคือชัยชนะ หรือความเงียบรูปแบบใหม่'];
+const CH = (q, a, b) => ({ q, a, b });
+const CHOICES = {
+  t: CH('ชาวบ้านจับโจรวัยรุ่นที่ขโมยแพะได้ เขาร้องไห้บอกว่าแม่ป่วยหนัก จะทำอย่างไร',
+    { label: 'ปล่อยเขาไป และให้เงินซื้อยา 20 เหรียญ', honor: 1, coins: -20, say: 'เด็กหนุ่มก้มกราบขอบคุณ ชาวบ้านมองเจ้าด้วยความนับถือ' },
+    { label: 'ส่งตัวให้ทหารยาม รับรางวัลนำจับ', power: 1, coins: 60, say: 'ทหารยามพาตัวเขาไป เจ้าได้รางวัล 60 เหรียญ ชาวบ้านบางคนเริ่มเกรงเจ้า' }),
+  m2: c => CH(`${CITIES[c].leader} บอกว่ามีพ่อค้าร่ำรวยเสนอเงินก้อนใหญ่ ถ้าเจ้ายอมเงียบเรื่องที่เขาลักลอบขนของผิดกฎหมายผ่าน${CITIES[c].n}`,
+    { label: 'ปฏิเสธ และเปิดโปงพ่อค้าต่อหน้าชาวเมือง', honor: 1, item: 'hpPot', n: 3, say: 'ชาวเมืองโห่ร้องให้เจ้า หมอประจำเมืองมอบยาฟื้นเลือด 3 ขวดเป็นการขอบคุณ' },
+    { label: 'รับเงิน แล้วเก็บเรื่องนี้ไว้', power: 1, coinsMul: 150, say: 'เจ้ารับถุงเงินหนักอึ้ง พ่อค้ายิ้มแบบมีความหมาย' }),
+  boss: c => CH(`หลังปราบ${ENEMIES[CITIES[c].boss].n} ${CITIES[c].leader} ถามว่าจะทำอย่างไรกับสมบัติในรังของมัน`,
+    { label: 'แบ่งสมบัติให้ครอบครัวที่ได้รับความเดือดร้อน', honor: 1, xpMul: 1, say: 'ครอบครัวผู้เดือดร้อนจุดเทียนอธิษฐานให้เจ้า ใจของเจ้าเบาสบาย' },
+    { label: 'เก็บสมบัติทั้งหมดไว้เอง', power: 1, coinsMul: 250, say: 'เจ้าขนสมบัติกลับมาเต็มย่าม เสียงซุบซิบดังตามหลัง' }),
+};
+function askChoice(key, ch, c) {
+  const p = G.p; p.choices = p.choices || {}; if (p.choices[key]) return;
+  const apply = (o, side) => {
+    p.choices[key] = side; if (o.honor) p.honor = (p.honor || 0) + o.honor; if (o.power) p.power = (p.power || 0) + o.power;
+    let r = '';
+    if (o.coins) { if (o.coins < 0) p.coins = Math.max(0, p.coins + o.coins); else r += ` ได้ ${addCoins(o.coins)} เหรียญ`; }
+    if (o.coinsMul) r += ` ได้ ${addCoins(o.coinsMul * (c || 1))} เหรียญ`;
+    if (o.item) { p.items[o.item] = (p.items[o.item] || 0) + o.n; }
+    if (o.xpMul) r += ' ' + (gainXp(Math.round(xpNeed(p.level) * 0.15)) || 'ได้ค่าประสบการณ์');
+    saveGame(true); Game.pop(true); AudioSys.ui.quest(); say(o.say + '.' + r + (o.honor ? ' เกียรติเพิ่มขึ้น' : ' อำนาจเพิ่มขึ้น'));
+  };
+  Game.push(Menu('ทางเลือก', [{ label: ch.a.label, onSelect: () => apply(ch.a, 'a') }, { label: ch.b.label, onSelect: () => apply(ch.b, 'b') }], { noBack: true, intro: ch.q }));
+}
+const _turnIn2 = turnIn;
+turnIn = function (id, then) {
+  const r = _turnIn2(id, then), m = /^c(\d)m2$/.exec(id);
+  if (m) setTimeout(() => askChoice('m2_' + m[1], CHOICES.m2(+m[1]), +m[1]), 400);
+  return r;
+};
+const _tpAdvance = tpAdvance;
+tpAdvance = function () { const was = G.p.tp; _tpAdvance(); if (was === 2) setTimeout(() => askChoice('t', CHOICES.t, 1), 600); };
+const _goTown = goTown;
+goTown = function (c, at) {
+  const r = _goTown(c, at), p = G.p;
+  if (p.shards && p.shards.includes(c) && !(p.choices && p.choices['boss_' + c])) setTimeout(() => { if (Game.top().kind === 'area') askChoice('boss_' + c, CHOICES.boss(c), c); }, 2500);
+  return r;
+};
+const _statusSpeech = statusSpeech;
+statusSpeech = function () { const p = G.p; return _statusSpeech() + (p.cls ? ' อาชีพ ' + CLASSES[p.cls].n + '.' : '') + ` เกียรติ ${p.honor || 0} อำนาจ ${p.power || 0}.` + (p.comp && p.comp.length ? ' เพื่อนร่วมทาง ' + p.comp.map(c => c.n).join(' และ ') + '.' : ''); };
+// ชาวเมืองทักทายตามชื่อเสียง
+const _talkCitizen = talkCitizen;
+talkCitizen = function (q, sc) {
+  const p = G.p, h = p.honor || 0, w = p.power || 0;
+  if (Math.random() < 0.35 && Math.max(h, w) >= 2) { say(q.n + ': ' + (h >= w ? U.pick(['ท่านผู้มีเกียรติ ขอบคุณที่ช่วยเหลือพวกเรา', 'ลูกข้าบอกว่าโตขึ้นอยากเป็นเหมือนท่าน', 'ทุกคนพูดถึงความใจดีของท่าน']) : U.pick(['อ๊ะ ท่านผู้ยิ่งใหญ่ ข้าไม่ได้ทำอะไรผิดนะ', 'ได้ยินว่าท่านไม่เคยปล่อยใครง่าย ๆ', 'ทุกคนหลีกทางให้ท่าน แต่ไม่มีใครกล้าสบตา']))); return; }
+  return _talkCitizen(q, sc);
+};
+
+// ---------- เพื่อนร่วมทาง (จ้างที่โรงเตี๊ยม จ่ายรายวัน) ----------
+const COMP_NAMES = { legio: ['ทหารผ่านศึกมาร์ส', 'นักรบหญิงบรุนนา'], sacer: ['นักบวชหนุ่มเปาโล', 'แม่ชีลีเวีย'], venef: ['นักเวทชราซาตูร์', 'แม่มดน้อยเซียร่า'], sagit: ['นักธนูเงียบลูเซียน', 'พรานหญิงดิอานา'] };
+const compFee = () => 10 * G.p.city + 2 * G.p.level;
+const gameDay = () => Math.floor((G.p.play || 0) / DAYLEN);
+function CompMenu() {
+  const p = G.p; p.comp = p.comp || [];
+  return Menu('จ้างเพื่อนร่วมทาง', () => [
+    ...p.comp.map((c, i) => ({ label: 'เลิกจ้าง ' + c.n, value: () => CLASSES[c.cls].s, onSelect: () => { p.comp.splice(i, 1); AudioSys.ui.back(); say('เลิกจ้าง ' + c.n + ' แล้ว'); } })),
+    ...(p.comp.length >= 2 ? [] : Object.keys(CLASSES).filter(k => !p.comp.some(c => c.cls === k)).map(k => {
+      const n = COMP_NAMES[k][(p.city + k.length) % 2];
+      return { label: 'จ้าง ' + n, value: () => CLASSES[k].s + ' ค่าจ้างวันละ ' + compFee() + ' เหรียญ', desc: CLASSES[k].d, onSelect: () => { if (!pay(compFee())) return; p.comp.push({ cls: k, n }); p.compDay = gameDay(); AudioSys.ui.coin(); say(`${n}: ยินดีร่วมเดินทางกับท่าน ค่าจ้างวันละ ${compFee()} เหรียญ จ่ายทุกเช้า`); } };
+    })),
+  ], { intro: `จ้างได้สูงสุด 2 คน อาชีพละคน ค่าจ้างจ่ายทุกวันในเกม วันละ ${compFee()} เหรียญต่อคน ถ้าเงินไม่พอ เพื่อนจะลาออก. ตอนนี้มี ${p.comp.length} คน` });
+}
+const COMP_TALK = { legio: ['เดินให้ชิดข้า มีอะไรข้าจะรับไว้เอง', 'ดาบข้าคันมือแล้ว'], sacer: ['ขอให้เทพคุ้มครองการเดินทางของเรา', 'บาดแผลเมื่อกี้หายดีแล้วนะ'], venef: ['ลมแถวนี้มีกลิ่นเวทมนตร์', 'อย่าเพิ่งเข้าใกล้ข้าตอนร่ายเวท'], sagit: ['ข้าได้ยินเสียงฝีเท้าไกล ๆ ทางนั้น', 'ลูกธนูยังเหลืออีกเยอะ'] };
+function compTickArea(sc, dt) {
+  const p = G.p; if (!p.comp || !p.comp.length) return;
+  const d = gameDay();
+  if (p.compDay == null) p.compDay = d;
+  if (d > p.compDay) {
+    p.compDay = d; const fee = compFee() * p.comp.length;
+    if (p.coins >= fee) { p.coins -= fee; sayq(`รุ่งเช้า จ่ายค่าจ้างเพื่อนร่วมทาง ${fee} เหรียญ`); }
+    else { const gone = p.comp.map(c => c.n).join(' และ '); p.comp = []; sayq(`เงินไม่พอจ่ายค่าจ้าง ${gone} ลาออกไปแล้ว`); }
+  }
+  sc.compTalkT = (sc.compTalkT ?? U.rnd(60, 120)) - dt;
+  if (sc.compTalkT <= 0 && !sc.hunt) { sc.compTalkT = U.rnd(90, 180); const c = U.pick(p.comp); sayq(c.n + ': ' + U.pick(COMP_TALK[c.cls])); }
+}
+const _tpTick = tpTick;
+tpTick = function (sc, dt) { _tpTick(sc, dt); compTickArea(sc, dt); };
+const _openInn = openInn;
+openInn = function () { _openInn(); const m = Game.top(); if (m.kind !== 'menu') return; const b = m.list.bind(m); m.list = () => b().concat([{ label: 'จ้างเพื่อนร่วมทาง', value: () => (G.p.comp || []).length + ' จาก 2 คน', onSelect: () => Game.push(CompMenu()) }]); };
+const _openTemple = openTemple;
+openTemple = function () { _openTemple(); const m = Game.top(); if (m.kind !== 'menu') return; const b = m.list.bind(m), cost = 300 * G.p.city; m.list = () => b().concat([{ label: 'เปลี่ยนอาชีพ', value: () => cost + ' เหรียญ อาชีพตอนนี้ ' + (CLASSES[G.p.cls] ? CLASSES[G.p.cls].s : 'ไม่มี'), onSelect: () => { if (G.p.coins < cost) { AudioSys.ui.error(); say('เงินไม่พอ ต้องใช้ ' + cost + ' เหรียญ'); return; } Game.push(ClassMenu(t => { G.p.coins -= cost; say('นักบวชประกอบพิธี ตอนนี้เจ้า' + t); }, 'เปลี่ยนอาชีพ')); } }]); };
+
+// ---------- ดันเจี้ยนกลุ่ม (เมืองละ 1 แห่ง ต้องมีเพื่อนครบ 2 คน) ----------
+const _makeSuburb = makeSuburb;
+makeSuburb = function (c) { const A = _makeSuburb(c); const g = poi('groupDun', 100, 30, 'ปากดันเจี้ยนกลุ่ม ต้องมีเพื่อนร่วมทาง 2 คน', 'wind'); A.pois.push(g); fixPoi(A, g); return A; };
+function makeGroupDun(c) {
+  const C = CITIES[c], N = BN, lv = C.lv[1] + 5;
+  const A = blankArea({ kind: 'dun', c, n: 'ดันเจี้ยนกลุ่มแห่ง' + C.n, w: N, h: N, cx: BM, cy: BM, terrain: 'stone', amb: 'cata', wdef: 'ผนังดันเจี้ยนโบราณ' });
+  const start = { x: BM, y: N - 1, f: 0 };
+  genWeb(A, { step: 12, sx: BM, wall: 'ผนังดันเจี้ยนโบราณ', floor: 'stone', path: 'ทางเดินดันเจี้ยน', room: 0.3, rmax: 4, roomN: 'ห้องโถงดันเจี้ยน', roomFloor: 'tile', loop: 1, extra: 0.2 });
+  zone(A, 'ทางเดินดันเจี้ยน', -1, -1, -1, -1); zone(A, 'ห้องโถงดันเจี้ยน', -1, -1, -1, -1);
+  const dist = finish(A, start), place = zplacer(A, start, dist);
+  A.pois.push(poi('exit', start.x, start.y, 'ทางออกดันเจี้ยน', 'exit'));
+  const r = place(6); if (r) A.pois.push(poi('rest', r.x, r.y, 'กองไฟหน้าทางเข้า จุดพัก', 'lighthouse'));
+  const b = place(0, 'far'); if (b) A.pois.push(poi('dunBoss', b.x, b.y, 'บัลลังก์ของเงา' + ENEMIES[C.boss].n, 'lair'));
+  for (let i = 0; i < 6; i++) { const p = place(30, null, 'ห้องโถงดันเจี้ยน'); if (p) A.pois.push(poi('dchest', p.x, p.y, 'หีบสมบัติโบราณ', 'chest')); }
+  A.eliteP = 0.3;
+  setPop(A, C.forest.e.concat(C.mine.e), () => lv + U.ri(-2, 2));
+  A.landmarks = A.pois.filter(p => p.type === 'exit' || p.type === 'dunBoss');
+  return { A, start };
+}
+const _poiAction2b = poiAction2;
+poiAction2 = function (p, sc) {
+  const A = sc.area, c = A.c, P = G.p;
+  if (p.type === 'groupDun') {
+    if (!P.comp || P.comp.length < 2) { AudioSys.ui.error(); say('ประตูหินไม่ขยับ ต้องมีเพื่อนร่วมทางครบ 2 คน จ้างได้ที่โรงเตี๊ยม'); return true; }
+    AudioSys.sample('door_open', { vol: 0.6 }); goArea(makeGroupDun(c)); say('ดันเจี้ยนกลุ่ม ศัตรูแข็งแกร่งและหัวหน้าฝูงเยอะ แต่มีของหายาก'); return true;
+  }
+  if (A.kind === 'dun' && p.type === 'exit') { goSuburb(c, 'groupDun'); return true; }
+  if (p.type === 'dchest') {
+    A.pois = A.pois.filter(q => q !== p); const C = CITIES[c], gem = C.mine.gem || 'redgem', coins = addCoins(80 * c + U.ri(0, 60 * c));
+    if (Math.random() < 0.5) addMat(gem, 1); else addMat(C.mine.ore[2], 2);
+    AudioSys.ui.item(2); say(`เปิดหีบโบราณ ได้ ${coins} เหรียญ และของหายาก`); return true;
+  }
+  if (p.type === 'dunBoss') {
+    const C = CITIES[c];
+    Game.push(CombatScene([{ e: C.boss, lv: C.lv[1] + 8, boss: true }], { city: c, boss: true, noFlee: true, intro: 'เงาของ' + ENEMIES[C.boss].n + 'ลุกขึ้นจากบัลลังก์!',
+      onWin: txt => { A.pois = A.pois.filter(q => q !== p); const gem = C.mine.gem || 'redgem'; addMat(gem, 2); P.items.hpPot = (P.items.hpPot || 0) + 3; const cg = addCoins(300 * c); say(txt + ` รางวัลดันเจี้ยน: ${matName(gem)} 2 เม็ด ยาฟื้นเลือด 3 ขวด และ ${cg} เหรียญ`); } }));
+    return true;
+  }
+  return _poiAction2b(p, sc);
+};
+
+// ---------- ลานประลองจัดอันดับ ----------
+const RANK_NAMES = ['ฟลัมมา', 'ครีซุส', 'แวร์รุส', 'ปริสคุส', 'เทตราอิเตส', 'คาร์ปอฟอรัส', 'เซเลอร์', 'อัตติลา', 'มาร์ซิอา', 'ฮิลาริส', 'โปรคูลุส', 'อามาซอเนีย'];
+function rankFight() {
+  const p = G.p; p.rank = p.rank || 1000;
+  const cls = U.pick(Object.keys(CLASSES)), name = U.pick(RANK_NAMES), lv = U.clamp(Math.round(p.level - 2 + (1000 - p.rank) / 120), 1, 150);
+  const id = 'rk_' + cls; ENEMIES[id] = Object.assign({}, ENEMIES.bandit, { n: name + ' ' + CLASSES[cls].s, drop: [], atk: { legio: ['heavy', 'lunge'], sacer: ['lunge', 'heavy'], venef: ['swift', 'heavy'], sagit: ['swift', 'lunge'] }[cls] });
+  Game.push(CombatScene([{ e: id, lv, elite: true }], { city: G.p.city, arena: true, noFlee: true, noComp: true, intro: `ลานประลองจัดอันดับ อันดับของคุณ ${p.rank}. คู่ต่อสู้ ${name} ${CLASSES[cls].n} เลเวล ${lv}`,
+    onWin: () => { const up = U.ri(25, 60); p.rank = Math.max(1, p.rank - up); fullHeal(); saveGame(true); AudioSys.cheer && AudioSys.cheer(); say(`ชนะ! อันดับขึ้น ${up} อันดับ ตอนนี้อันดับ ${p.rank}`); },
+    onLose: () => { p.rank = Math.min(1000, p.rank + 15); fullHeal(); saveGame(true); say(`แพ้ อันดับลดลงเป็น ${p.rank} พักฟื้นแล้ว ลองใหม่ได้`); } }));
+}
+function RankMenu() {
+  const p = G.p; p.rank = p.rank || 1000;
+  const reward = () => 50 + (1000 - p.rank) * 2;
+  return Menu('ลานประลองจัดอันดับ', () => [
+    { label: 'ท้าประลองคู่ต่อสู้ถัดไป', value: () => 'อันดับ ' + p.rank, onSelect: () => { Game.pop(true); rankFight(); } },
+    { label: 'รับรางวัลประจำวัน', value: () => p.rankDay === gameDay() ? 'รับแล้ววันนี้' : reward() + ' เหรียญ', disabled: p.rankDay === gameDay(), why: 'รับรางวัลวันนี้แล้ว พรุ่งนี้มาใหม่', onSelect: () => { p.rankDay = gameDay(); const g = addCoins(reward()); AudioSys.ui.coin(); say(`รับรางวัลอันดับ ${p.rank} ได้ ${g} เหรียญ`); } },
+    { label: 'ฟังอันดับ', onSelect: () => say(`อันดับของคุณ ${p.rank} จาก 1000. ยิ่งอันดับสูง คู่ต่อสู้ยิ่งเก่ง และรางวัลประจำวันยิ่งมาก`) },
+  ], { intro: 'สู้ตัวต่อตัวกับนักสู้จากทั่วจักรวรรดิ ต้องเล่นเอง เพื่อนร่วมทางช่วยไม่ได้ แพ้ไม่เสียอะไรนอกจากอันดับ' });
+}
+const _openArena = openArena;
+openArena = function () { _openArena(); const m = Game.top(); if (m.kind !== 'menu') return; const b = m.list.bind(m); m.list = () => { const l = b(); l.splice(1, 0, { label: 'ลานประลองจัดอันดับ', value: () => 'อันดับ ' + (G.p.rank || 1000), onSelect: () => Game.push(RankMenu()) }); return l; }; };
+
+// ---------- ไฟล์บันทึกเดิม: ให้เลือกอาชีพ 1 ครั้ง ----------
+const _loadSlot = loadSlot;
+loadSlot = function (n) { const r = _loadSlot(n); if (r && !G.p.cls) setTimeout(() => Game.push(ClassMenu(t => say('ตอนนี้เจ้า' + t + 'เปลี่ยนอาชีพภายหลังได้ที่วิหาร'), 'อาชีพใหม่: เลือกอาชีพของคุณ')), 50); return r; };
+
 // ===================== หน้าหลัก =====================
 const TITLE_SFX = { 'เล่นต่อ': 'm_dopen', 'เริ่มเกมใหม่': 'x_unsheath', 'โหลดเกม': 'm_dopen', 'วิธีเล่น': 'm_page', 'ห้องฝึกฟัง': 't_chimes', 'ตั้งค่า': 'm_page', 'นำเข้าไฟล์บันทึก': 'm_page', 'เกี่ยวกับเกม': 't_harp' };
 function titleSfx(it) { const n = TITLE_SFX[it.label]; if (!n || !it.onSelect) return it; const f = it.onSelect; return Object.assign({}, it, { onSelect: (...a) => { AudioSys.sample(n, { vol: 0.55, dur: n === 't_harp' ? 3.5 : undefined }); return f(...a); } }); }
@@ -5001,7 +5311,7 @@ function stepStats() {
     Game.push(AllocMenu(() => stepBless(), true))));
 }
 function stepBless() {
-  Game.push(Menu('พรประจำกำเนิด', Object.keys(BLESS).map(k => ({ label: BLESS[k].n, desc: BLESS[k].d, value: () => BLESS[k].d, onSelect: () => { G.p.bless = k; Game.pop(true); stepWeapon('ได้รับพร' + BLESS[k].n + '. '); } })), { noBack: true, intro: 'เลือกหนึ่งอย่าง' }));
+  Game.push(Menu('พรประจำกำเนิด', Object.keys(BLESS).map(k => ({ label: BLESS[k].n, desc: BLESS[k].d, value: () => BLESS[k].d, onSelect: () => { G.p.bless = k; Game.pop(true); stepClass('ได้รับพร' + BLESS[k].n + '. '); } })), { noBack: true, intro: 'เลือกหนึ่งอย่าง' }));
 }
 function stepWeapon(pre = '') {
   Game.push(Story([pre + 'ห้องศาสตรา: กฎโบราณของผู้พิทักษ์ เจ้านำอาวุธสั้นลงไปได้เพียงชิ้นเดียว เพราะผู้พิทักษ์ต้องเข้าใกล้ศัตรูให้มากพอจะได้ยินหัวใจของมัน อาวุธที่เลือกจะเป็นอาวุธคู่ชีวิตไปตลอดเกม'], () =>
