@@ -1,5 +1,5 @@
 // service worker: เก็บเกมไว้เล่นแบบไม่มีเน็ต และให้ได้เวอร์ชันใหม่เสมอเมื่อมีเน็ต
-const CACHE = 'guardian-v93', SOUNDS = 'guardian-sounds';
+const CACHE = 'guardian-v94', SOUNDS = 'guardian-sounds';
 const CORE = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).catch(() => { })); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== SOUNDS).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
